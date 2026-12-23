@@ -15,7 +15,7 @@
     const W = { plan, id: plan.id, layers: {}, things: [], shade: [], groups: new T.Group(), trees: [], labels: [] }; AZ.engine.scene.add(W.groups);
     const layer = (k, g) => { (W.layers[k] ||= (() => { const q = new T.Group(); W.groups.add(q); return q; })()).add(g); return g; }, today = !plan.zones.length;
     const thing = (t, i, l, o = {}) => { const [w, d, h] = AZ.sizeOf(i), q = { kind: t, data: i, layer: l, x: i.x, y: i.y, rot: i.rot || 0, w, d, h, z: AZ.Y(i.x, i.y), ...o }; W.things.push(q); return q; };
-    W.rows = today ? [] : rowsOf(plan); const auto = plan.roads.filter(r => r.auto), yards = [...plan.yards || [], ...plan.zones.filter(z => z.within)]; W.bare = !auto.length && !yards.length ? null : (x, y) => yards.some(q => C.inside(q.poly, x, y)) || auto.some(r => C.lineDist(r.p, x, y) < r.w / 2 + .7);
+    W.rows = today ? [] : rowsOf(plan); const auto = plan.roads.filter(r => r.auto || r.moved), yards = [...plan.yards || [], ...plan.zones.filter(z => z.within)]; W.bare = !auto.length && !yards.length ? null : (x, y) => yards.some(q => C.inside(q.poly, x, y)) || auto.some(r => C.lineDist(r.p, x, y) < r.w / 2 + .7);
 
     // buildings, one batch for the base plan and one for each extra
     const sets = [['base', plan.items], ...plan.extras.map(e => ['x:' + e.id, e.items])];
