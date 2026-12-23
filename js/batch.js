@@ -44,17 +44,34 @@
       if (o.wall) { const W = w / 2; this.face(o.wall, [P(W, 0, d / 2), P(W, 0, -d / 2), P(W, rise, 0)], o.wallColor); this.face(o.wall, [P(-W, 0, -d / 2), P(-W, 0, d / 2), P(-W, rise, 0)], o.wallColor); } return this;
     }
     roofUV(l, s, m, flip) { const k = 1 / (AZ.MATSIZE[m] || 1), a = [[l * k, 0], [l * k, s * k], [0, s * k], [0, 0]]; return flip ? a : [a[3], a[2], a[1], a[0]]; }
+    /** how full each material is now, and what was added since */
+    mark() { const o = {}; for (const k in this.m) o[k] = this.m[k].p.length; return o; }
+    since(o) { const l = []; for (const k in this.m) if (this.m[k].p.length > (o[k] || 0)) l.push([k, o[k] || 0, this.m[k].p.length]); return l; }
     build(o = {}) {
       const g = new T.Group();
-      for (const k in this.m) { const q = this.m[k], b = new T.BufferGeometry(); b.setAttribute('position', new T.Float32BufferAttribute(q.p, 3)); b.setAttribute('normal', new T.Float32BufferAttribute(q.n, 3)); b.setAttribute('uv', new T.Float32BufferAttribute(q.u, 2)); b.setAttribute('color', new T.Float32BufferAttribute(q.c, 3)); b.setIndex(q.i); b.computeBoundingSphere(); const m = new T.Mesh(b, AZ.mat(k)); m.castShadow = o.cast !== false && !/clear|water|glow/.test(k); m.receiveShadow = !/glow|clear/.test(k); if (/clear|water/.test(k)) m.renderOrder = 3; g.add(m); }
+      for (const k in this.m) { const q = this.m[k], b = new T.BufferGeometry(), f = a => a instanceof Float32Array ? a : new Float32Array(a); b.setAttribute('position', new T.BufferAttribute(f(q.p), 3)); b.setAttribute('normal', new T.BufferAttribute(f(q.n), 3)); b.setAttribute('uv', new T.BufferAttribute(f(q.u), 2)); b.setAttribute('color', new T.BufferAttribute(f(q.c), 3)); b.setIndex(q.i instanceof Uint32Array ? new T.BufferAttribute(q.i, 1) : q.i); b.computeBoundingSphere(); const m = new T.Mesh(b, AZ.mat(k)); m.castShadow = o.cast !== false && !/clear|water|glow/.test(k); m.receiveShadow = !/glow|clear/.test(k); if (/clear|water/.test(k)) m.renderOrder = 3; m.userData.mat = k; g.add(m); }
       this.m = {}; return g;
     }
+  };
+  /** buildings already shaped once are kept, so moving one does not mean making all of them again */
+  const made = new Map();
+  AZ.Pile = class {
+    constructor() { this.l = {}; this.n = {}; }
+    add(key, f) {
+      let q = made.get(key); if (!q) { const b = new AZ.Batch(); f(b); q = {}; for (const k in b.m) { const m = b.m[k]; q[k] = { p: new Float32Array(m.p), n: new Float32Array(m.n), u: new Float32Array(m.u), c: new Float32Array(m.c), i: new Uint32Array(m.i) }; } if (made.size > 500) made.clear(); made.set(key, q); }
+      const parts = []; for (const k in q) { const a = this.n[k] || 0; (this.l[k] ||= []).push(q[k]); parts.push([k, a, this.n[k] = a + q[k].p.length]); } return parts;
+    }
+    build(o) { const b = new AZ.Batch(); for (const k in this.l) { const l = this.l[k], g = b.m[k] = {}; for (const a of ['p', 'n', 'u', 'c']) { const t = g[a] = new Float32Array(l.reduce((s, q) => s + q[a].length, 0)); let at = 0; for (const q of l) { t.set(q[a], at); at += q[a].length; } } const t = g.i = new Uint32Array(l.reduce((s, q) => s + q.i.length, 0)); let at = 0, base = 0; for (const q of l) { for (let i = 0; i < q.i.length; i++) t[at++] = q.i[i] + base; base += q.p.length / 3; } } return b.build(o); }
   };
   /** how a thing sits on the ground: always level, on its terrace, unless told to lean (gates in a fence line) */
   AZ.stand = (i, w, d, lean) => {
     const a = (i.rot || 0) * Math.PI / 180, c = Math.cos(a), s = Math.sin(a), P = []; let m = 0, su = 0, sv = 0, uu = 0, vv = 0; for (let j = -2; j <= 2; j++) for (let k = -2; k <= 2; k++) { const u = w * j / 4, v = d * k / 4, h = AZ.Y(i.x + u * c - v * s, i.y + u * s + v * c); P.push([u, v, h]); m += h / 25; } for (const [u, v, h] of P) { su += u * (h - m); sv += v * (h - m); uu += u * u; vv += v * v; }
     const f = lean ? 1 : 0, gu = su / uu * f, gv = sv / vv * f, r = P.map(([u, v, h]) => h - gu * u - gv * v), hi = Math.max(...r), lo = Math.min(...r); return { up: lean ? m : hi, drop: lean ? 0 : hi - lo, tilt: lean && [gu * c - gv * s, gu * s + gv * c] };
   };
+  /** take one thing out of the picture, or put it back */
+  AZ.lift = (t, out) => { if (!t.parts || !t.group || !!t.kept === out) return; const kept = []; for (const [k, a, b] of t.parts) { const m = t.group.children.find(m => m.userData.mat === k), p = m?.geometry.attributes.position; if (!p) continue; if (out) { kept.push(p.array.slice(a, b)); for (let i = a; i < b; i += 3) { p.array[i] = p.array[a]; p.array[i + 1] = p.array[a + 1]; p.array[i + 2] = p.array[a + 2]; } } else p.array.set(t.kept.shift(), a); p.needsUpdate = true; } t.kept = out ? kept : null; };
+  /** the small random details of a building stay the same wherever it stands */
+  AZ.seedOf = i => { let h = 5; for (const c of String(i.id || i.name || i.type)) h = (h * 31 + c.charCodeAt(0)) % 2147483; return h + 5; };
   AZ.MATSIZE = { iron: 1.2, thatch: 1.6, brick: 1.9, plaster: 3, wood: 1.4, concrete: 3, stone: 2, plain: 2, solar: 2, bark: 1, earth: 6 };
   AZ.free = g => g.traverse(m => { if (m.isMesh || m.isLine || m.isLineSegments) { if (!m.userData.shared) m.geometry.dispose(); m.dispose?.(); } });
 })(window.AZ);

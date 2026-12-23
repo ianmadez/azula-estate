@@ -35,11 +35,18 @@
   /** rebuild the surface after the height source or height scale changes */
   G.shape = () => {
     const edge = (a, b) => { if (Math.abs(a) < 480 && Math.abs(b) < 480) return AZ.Y(a, b); const v = Math.abs(a) >= 480, t = v ? b : a, k = Math.floor(t / 30) * 30, f = (t - k) / 30, q = s => v ? AZ.Y(a, s) : AZ.Y(s, b); return q(k) * (1 - f) + q(k + 30) * f; };   // match the coarser land outside, so there is no gap
-    G.core.geometry.dispose(); G.core.geometry = grid(-480, 480, -480, 480, 4, null, edge); G.outer.geometry.dispose(); G.outer.geometry = grid(-1980, 1980, -1980, 1980, 30, (a, b) => a >= -480 && a < 480 && b <= 480 && b > -480);
+    G.core.geometry.dispose(); G.core.geometry = grid(-480, 480, -480, 480, 4, null, edge); G.outer.geometry.dispose(); G.outer.geometry = grid(-1980, 1980, -1980, 1980, 30, (a, b) => a >= -480 && a < 480 && b <= 480 && b > -480); skirt();
+    G.sheetGeo?.dispose(); G.sheetGeo = grid(-384, 366, -390, 390, 10); for (const k in G.sheets) G.sheets[k].geometry = G.sheetGeo;
+  };
+  /** a building moved: reshape only the ground around it */
+  G.reshape = () => {
+    const s = AZ.shift; if (s.none) return; const g = G.core.geometry, p = g.attributes.position, n = g.attributes.normal, a = p.array; for (let i = 0; i < a.length; i += 3) { const x = a[i], y = -a[i + 2]; if (x < s.x0 - 4 || x > s.x1 + 4 || y < s.y0 - 4 || y > s.y1 + 4) continue; a[i + 1] += s.by(x, y); const dx = (AZ.Y(x + 4, y) - AZ.Y(x - 4, y)) / 8, dy = (AZ.Y(x, y + 4) - AZ.Y(x, y - 4)) / 8, l = Math.hypot(dx, 1, dy); n.array.set([-dx / l, 1 / l, dy / l], i); } p.needsUpdate = n.needsUpdate = true; skirt(); AZ.follow({ traverse: f => f({ geometry: G.sheetGeo }) });
+  };
+  /** the cut edge of the land, seen when the neighbours are hidden */
+  const skirt = () => {
     const B = [...AZ.site.boundary, AZ.site.boundary[0]], q = { p: [], u: [], c: [], i: [] }, LV = [[0, '#6d5a3a'], [.6, '#8c5a38'], [2.5, '#a8623a'], [7, '#b98d64'], [15, '#a59a8a']]; let run = 0; G.floor = Math.min(...B.map(b => AZ.Y(...b))) - 15;
     B.slice(1).forEach((b, s) => { const a = B[s], n = Math.ceil(C.dist(a, b) / 6), L = C.dist(a, b); for (let i = 0; i <= n; i++) { const x = a[0] + (b[0] - a[0]) * i / n, y = a[1] + (b[1] - a[1]) * i / n, top = AZ.Y(x, y) + .02, k = q.p.length / 3; LV.forEach(([d, c], j) => { const Y = j === LV.length - 1 ? G.floor : top - d - (j ? AZ.hash(Math.round(x), j) * .5 : 0), col = new T.Color(c); q.p.push(x, Y, -y); q.u.push((run + L * i / n) / 14, Y / 7); q.c.push(col.r, col.g, col.b); if (i && j) { const m = LV.length; q.i.push(k + j - 1, k + j, k + j - m, k + j - 1, k + j - m, k + j - m - 1); } }); } run += L; });
     const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(q.p, 3)); g.setAttribute('uv', new T.Float32BufferAttribute(q.u, 2)); g.setAttribute('color', new T.Float32BufferAttribute(q.c, 3)); g.setIndex(q.i); g.computeVertexNormals(); G.skirt.geometry.dispose(); G.skirt.geometry = g;
-    G.sheetGeo?.dispose(); G.sheetGeo = grid(-384, 366, -390, 390, 10); for (const k in G.sheets) G.sheets[k].geometry = G.sheetGeo;
   };
   G.paintAround = () => {
     const n = 2048, c = canvas(n), x = c.getContext('2d'), k = n / 3960, P = p => [(p[0] + 1980) * k, (1980 - p[1]) * k], s = G.aroundImg.width / 4200; x.drawImage(G.aroundImg, 120 * s, 120 * s, 3960 * s, 3960 * s, 0, 0, n, n); dryTint(x, n, .8);
@@ -54,38 +61,46 @@
   const tile = (n, f) => { const c = canvas(n), x = c.getContext('2d'); f(x, n); return c; };
   function soil(x, n, c, k = 5000) { x.fillStyle = c; x.fillRect(0, 0, n, n); for (let i = 0; i < k; i++) { const v = AZ.rnd() < .55; x.fillStyle = v ? `rgba(40,20,8,${AZ.rnd() * .16})` : `rgba(255,232,196,${AZ.rnd() * .13})`; const s = 1 + AZ.rnd() * 3; x.fillRect(AZ.rnd() * n, AZ.rnd() * n, s, s); } }
   function lawn(x, n, c, k = 5200) { x.fillStyle = c; x.fillRect(0, 0, n, n); for (let i = 0; i < k; i++) { x.fillStyle = `rgba(${AZ.rnd() < .5 ? '28,44,12' : '236,232,160'},${AZ.rnd() * .16})`; const s = 1 + AZ.rnd() * 4; x.beginPath(); x.ellipse(AZ.rnd() * n, AZ.rnd() * n, s, s * .6, AZ.rnd() * 3, 0, 7); x.fill(); } }
+  const tiles = new Map(), kept = (f, c, k) => { const q = f.name + c + k; if (!tiles.has(q)) { if (tiles.size > 30) tiles.clear(); AZ.reseed(9 + tiles.size); tiles.set(q, tile(512, (x, n) => f(x, n, c, k))); } return tiles.get(q); }, lawnT = (c, k) => kept(lawn, c, k), soilT = (c, k) => kept(soil, c, k);
+  let blob; const shadeDot = () => { if (!blob) { blob = canvas(64); const x = blob.getContext('2d'), g = x.createRadialGradient(32, 32, 0, 32, 32, 32); g.addColorStop(0, 'rgba(22,24,8,.46)'); g.addColorStop(.55, 'rgba(22,24,8,.26)'); g.addColorStop(1, 'rgba(22,24,8,0)'); x.fillStyle = g; x.fillRect(0, 0, 64, 64); } return blob; };
   /** paint one plan: photo underneath, then land uses, roads, and soft shade under trees and buildings */
   G.paint = (W, mode) => {
-    AZ.reseed(9); const n = G.n, k = G.k, c = W.canvas ||= canvas(n), x = c.getContext('2d'), d = G.dry(), site = AZ.site; x.setTransform(1, 0, 0, 1, 0, 0); x.globalAlpha = 1; x.drawImage(G.photo, 0, 0, n, n); dryTint(x, n);
+    const n = G.n, k = G.k, plan = W.plan, zones = plan.zones, code = mode === 'coded', d = G.dry(), site = AZ.site; if (!W.canvas) { Object.assign(W, G.spare || { canvas: canvas(n) }); G.spare = null; if (W.canvas.width !== n) { W.map?.dispose(); W.map = null; W.canvas = canvas(n); } }
+    const x = W.canvas.getContext('2d'), key = JSON.stringify([mode, n, AZ.S.month, zones.map(z => [z.id, z.use, z.poly, z.rowAngle, C.cropOf(z, AZ.over), AZ.over[z.id]])]); if (G.fieldsKey !== key) { fields(W, mode, n, k, d); G.fieldsKey = key; }
+    x.setTransform(1, 0, 0, 1, 0, 0); x.globalAlpha = 1; x.drawImage(G.fields, 0, 0); AZ.reseed(10);
+    if (mode !== 'photo' && zones.length && plan.yards?.length) { x.save(); path(x, site.boundary, k); x.clip(); for (const y of plan.yards || []) { path(x, y.poly, k); x.fillStyle = code ? AZ.uses[y.use].color : x.createPattern(y.use === 'home' ? lawnT(mix('#7a9a50', '#949a55', d * .4), 3000) : soilT(y.use === 'housing' ? '#b99a6d' : '#c1a27c'), 'repeat'); x.fill(); if (code) { x.strokeStyle = '#fff'; x.lineWidth = 1.2 * k; x.stroke(); } } x.restore(); }
+    if (mode !== 'photo') { x.save(); x.lineCap = x.lineJoin = 'round'; const R = zones.length ? [...AZ.existing.roads, ...plan.roads] : []; if (AZ.S.roads) for (const [w, col, a] of code ? [[1, '#fff', 1]] : [[1.55, '#8f7a4e', .35], [1.15, '#a5764b', .75], [1, '#bd8f62', 1]]) for (const r of R) { path(x, r.p, k, false); x.globalAlpha = a; x.strokeStyle = col; x.lineWidth = r.w * w * k; x.stroke(); }
+      if (AZ.S.roads && !code) for (const r of R) for (const s of [-1, 1]) { x.beginPath(); r.p.forEach((p, i) => { const q = r.p[Math.min(i + 1, r.p.length - 1)], o = r.p[Math.max(i - 1, 0)], l = C.dist(o, q) || 1, nx = -(q[1] - o[1]) / l * .75 * s, ny = (q[0] - o[0]) / l * .75 * s; x[i ? 'lineTo' : 'moveTo']((p[0] + nx + 480) * k, (480 - p[1] - ny) * k); }); x.globalAlpha = .5; x.strokeStyle = '#dcb88a'; x.lineWidth = .55 * k; x.stroke(); } x.restore(); }
+    if (!code && mode !== 'photo') {                             // soft contact shade, baked in so it costs nothing while moving
+      for (const o of W.shade) { if (o.set && !AZ.extraOn(W, o.set)) continue; const X = (o.x + 480) * k, Y = (480 - o.y) * k; if (o.r) { const r = o.r * k; x.drawImage(shadeDot(), X - r, Y - r, r * 2, r * 2); } else { x.save(); x.translate(X, Y); x.rotate(-(o.rot || 0) * Math.PI / 180); for (let i = 4; i > 0; i--) { const e = i * .55 * k; x.fillStyle = 'rgba(24,20,10,.12)'; x.beginPath(); x.roundRect(-o.w * k / 2 - e, -o.d * k / 2 - e, o.w * k + e * 2, o.d * k + e * 2, e); x.fill(); } x.restore(); } }
+    }
+    W.map ||= texOf(W.canvas); W.map.needsUpdate = true; AZ.tell('painted'); return W.map;
+  };
+  /** the part of the picture that only changes when a block, a crop or the season does */
+  function fields(W, mode, n, k, d) {
+    const c = G.fields?.width === n ? G.fields : G.fields = canvas(n), x = c.getContext('2d'), site = AZ.site; AZ.reseed(9); x.setTransform(1, 0, 0, 1, 0, 0); x.globalAlpha = 1; x.drawImage(G.photo, 0, 0, n, n); dryTint(x, n);
     const plan = W.plan, zones = plan.zones, code = mode === 'coded';
     if (mode !== 'photo' && zones.length) {
-      x.save(); path(x, site.boundary, k); x.clip(); const green = mix('#6f8a3c', '#b79a5c', d), gt = tile(512, (q, m) => lawn(q, m, green)), fill = t => x.createPattern(t, 'repeat');
+      x.save(); path(x, site.boundary, k); x.clip(); const green = mix('#6f8a3c', '#b79a5c', d), gt = lawnT(green), fill = t => x.createPattern(t, 'repeat');
       x.fillStyle = code ? '#e9ebdf' : fill(gt); x.fillRect(0, 0, n, n); for (const z of zones.filter(z => z.use === 'woodland')) { x.save(); path(x, z.poly, k); x.clip(); x.drawImage(G.photo, 0, 0, n, n); x.restore(); }
       if (!code) for (let i = 0; i < 260; i++) { const r = 20 + AZ.rnd() * 90, a = AZ.rnd() * n, b = AZ.rnd() * n, g = x.createRadialGradient(a, b, 0, a, b, r); g.addColorStop(0, AZ.rnd() < .5 ? 'rgba(60,80,20,.13)' : 'rgba(214,184,120,.15)'); g.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = g; x.fillRect(a - r, b - r, r * 2, r * 2); }
       for (const z of zones) {
         if (z.use === 'woodland') continue; path(x, z.poly, k); if (code) { x.fillStyle = AZ.uses[z.use].color; x.fill(); x.lineWidth = 2.4 * k / 2; x.strokeStyle = '#fff'; x.stroke(); continue; }
         const f = W.rows.find(r => r.id === z.id), cr = AZ.crops[C.cropOf(z, AZ.over)]; x.save(); x.clip(); const [bx, by, bw] = box(z.poly, k);
         if (z.use === 'crop' || z.use === 'veg') {
-          x.fillStyle = fill(tile(512, (q, m) => soil(q, m, '#96603c'))); x.fillRect(bx, by, bw, bw); const a = f.angle * Math.PI / 180, sp = Math.max(f.space, 1.1) * k, [cx, cy] = C.centroid(z.poly); x.translate((cx + 480) * k, (480 - cy) * k); x.rotate(-a);
+          x.fillStyle = fill(soilT('#96603c')); x.fillRect(bx, by, bw, bw); const a = f.angle * Math.PI / 180, sp = Math.max(f.space, 1.1) * k, [cx, cy] = C.centroid(z.poly); x.translate((cx + 480) * k, (480 - cy) * k); x.rotate(-a);
           for (let i = -Math.ceil(300 * k / sp); i < 300 * k / sp; i++) { x.fillStyle = 'rgba(50,24,10,.28)'; x.fillRect(-400 * k, i * sp + sp * .58, 800 * k, sp * .3); if (f.grow > .08) { x.globalAlpha = Math.min(1, .35 + f.grow * .7); x.fillStyle = mix(f.mix ? f.mix[Math.abs(Math.floor(i / 6)) % f.mix.length] : f.c, '#2f3d14', AZ.rnd() * .25); x.fillRect(-400 * k, i * sp, 800 * k, sp * (.3 + f.grow * .34)); x.globalAlpha = 1; } else { x.fillStyle = `rgba(214,180,110,${.1 + AZ.rnd() * .22})`; x.fillRect(-400 * k, i * sp, 800 * k, sp * .3); } }
           if (f.grow > .08) for (let i = 0; i < 9000; i++) { x.fillStyle = `rgba(${AZ.rnd() < .5 ? '20,34,8' : '240,240,170'},${AZ.rnd() * .16})`; x.fillRect((AZ.rnd() - .5) * 600 * k, (AZ.rnd() - .5) * 600 * k, 2 + AZ.rnd() * 5, 2); }
-        } else if (z.use === 'orchard') { x.fillStyle = fill(tile(512, (q, m) => lawn(q, m, mix('#7f9a45', '#a8984f', d * .55)))); x.fillRect(bx, by, bw, bw); }
-        else if (z.use === 'paddock') { x.fillStyle = fill(tile(512, (q, m) => lawn(q, m, cr?.watered || AZ.over[z.id]?.water ? '#6f9a3f' : mix('#84973f', '#c2a566', d)))); x.fillRect(bx, by, bw, bw); for (let i = 0; i < 26; i++) { const a = bx + AZ.rnd() * bw, b = by + AZ.rnd() * bw, r = (4 + AZ.rnd() * 11) * k, g = x.createRadialGradient(a, b, 0, a, b, r); g.addColorStop(0, 'rgba(158,112,70,.4)'); g.addColorStop(1, 'rgba(158,112,70,0)'); x.fillStyle = g; x.fillRect(a - r, b - r, r * 2, r * 2); } }
-        else if (z.use === 'home') { x.fillStyle = fill(tile(512, (q, m) => lawn(q, m, mix('#7a9a50', '#949a55', d * .4), 3000))); x.fillRect(bx, by, bw, bw); }
-        else { x.fillStyle = fill(tile(512, (q, m) => soil(q, m, z.use === 'greenhouse' ? '#a9a27c' : z.use === 'housing' ? '#b99a6d' : '#c1a27c'))); x.globalAlpha = .9; x.fillRect(bx, by, bw, bw); x.globalAlpha = 1; }
+        } else if (z.use === 'orchard') { x.fillStyle = fill(lawnT(mix('#7f9a45', '#a8984f', d * .55))); x.fillRect(bx, by, bw, bw); }
+        else if (z.use === 'paddock') { x.fillStyle = fill(lawnT(cr?.watered || AZ.over[z.id]?.water ? '#6f9a3f' : mix('#84973f', '#c2a566', d))); x.fillRect(bx, by, bw, bw); for (let i = 0; i < 26; i++) { const a = bx + AZ.rnd() * bw, b = by + AZ.rnd() * bw, r = (4 + AZ.rnd() * 11) * k, g = x.createRadialGradient(a, b, 0, a, b, r); g.addColorStop(0, 'rgba(158,112,70,.4)'); g.addColorStop(1, 'rgba(158,112,70,0)'); x.fillStyle = g; x.fillRect(a - r, b - r, r * 2, r * 2); } }
+        else if (z.use === 'home') { x.fillStyle = fill(lawnT(mix('#7a9a50', '#949a55', d * .4), 3000)); x.fillRect(bx, by, bw, bw); }
+        else { x.fillStyle = fill(soilT(z.use === 'greenhouse' ? '#a9a27c' : z.use === 'housing' ? '#b99a6d' : '#c1a27c')); x.globalAlpha = .9; x.fillRect(bx, by, bw, bw); x.globalAlpha = 1; }
         x.restore();
       }
-      for (const y of plan.yards || []) { path(x, y.poly, k); x.fillStyle = code ? AZ.uses[y.use].color : fill(tile(512, (q, m) => y.use === 'home' ? lawn(q, m, mix('#7a9a50', '#949a55', d * .4), 3000) : soil(q, m, y.use === 'housing' ? '#b99a6d' : '#c1a27c'))); x.fill(); if (code) { x.strokeStyle = '#fff'; x.lineWidth = 1.2 * k; x.stroke(); } }
-      if (!code) { x.save(); x.fillStyle = 'rgba(0,0,0,0)'; path(x, site.strip, k); x.clip(); x.fillStyle = fill(tile(512, (q, m) => lawn(q, m, mix('#93a052', '#c4a96e', d)))); x.fillRect(0, 0, n, n); x.restore(); }
+      if (!code) { x.save(); x.fillStyle = 'rgba(0,0,0,0)'; path(x, site.strip, k); x.clip(); x.fillStyle = fill(lawnT(mix('#93a052', '#c4a96e', d))); x.fillRect(0, 0, n, n); x.restore(); }
       x.restore();
     }
-    if (mode !== 'photo') { x.save(); x.lineCap = x.lineJoin = 'round'; const R = zones.length ? [...AZ.existing.roads, ...plan.roads] : []; if (AZ.S.roads) for (const [w, col, a] of code ? [[1, '#fff', 1]] : [[1.55, '#8f7a4e', .35], [1.15, '#a5764b', .75], [1, '#bd8f62', 1]]) for (const r of R) { path(x, r.p, k, false); x.globalAlpha = a; x.strokeStyle = col; x.lineWidth = r.w * w * k; x.stroke(); }
-      if (AZ.S.roads && !code) for (const r of R) for (const s of [-1, 1]) { x.beginPath(); r.p.forEach((p, i) => { const q = r.p[Math.min(i + 1, r.p.length - 1)], o = r.p[Math.max(i - 1, 0)], l = C.dist(o, q) || 1, nx = -(q[1] - o[1]) / l * .75 * s, ny = (q[0] - o[0]) / l * .75 * s; x[i ? 'lineTo' : 'moveTo']((p[0] + nx + 480) * k, (480 - p[1] - ny) * k); }); x.globalAlpha = .5; x.strokeStyle = '#dcb88a'; x.lineWidth = .55 * k; x.stroke(); } x.restore(); }
-    if (!code && mode !== 'photo') {                             // soft contact shade, baked in so it costs nothing while moving
-      for (const o of W.shade) { if (o.set && !AZ.extraOn(W, o.set)) continue; const X = (o.x + 480) * k, Y = (480 - o.y) * k; if (o.r) { const r = o.r * k, g = x.createRadialGradient(X, Y, 0, X, Y, r); g.addColorStop(0, 'rgba(22,24,8,.46)'); g.addColorStop(.55, 'rgba(22,24,8,.26)'); g.addColorStop(1, 'rgba(22,24,8,0)'); x.fillStyle = g; x.fillRect(X - r, Y - r, r * 2, r * 2); } else { x.save(); x.translate(X, Y); x.rotate(-(o.rot || 0) * Math.PI / 180); for (let i = 4; i > 0; i--) { const e = i * .55 * k; x.fillStyle = 'rgba(24,20,10,.12)'; x.beginPath(); x.roundRect(-o.w * k / 2 - e, -o.d * k / 2 - e, o.w * k + e * 2, o.d * k + e * 2, e); x.fill(); } x.restore(); } }
-    }
-    W.map ||= texOf(c); W.map.needsUpdate = true; AZ.tell('painted'); return W.map;
-  };
+  }
   const box = (p, k) => { const X = p.map(q => (q[0] + 480) * k), Y = p.map(q => (480 - q[1]) * k), a = Math.min(...X), b = Math.min(...Y); return [a - 2, b - 2, Math.max(Math.max(...X) - a, Math.max(...Y) - b) + 4]; };
   G.use = W => { if (G.core.material.map !== W.map) { const had = !!G.core.material.map; G.core.material.map = W.map; if (!had) G.core.material.needsUpdate = true; } };
   G.cutout = () => { const on = !AZ.S.around; G.uni.uCut.value = on ? 1 : 0; G.outer.visible = !on; G.skirt.visible = on; };

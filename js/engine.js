@@ -61,27 +61,33 @@
   AZ.BASE = 1168; 
   // The land near the plot is drawn as 4 m triangles. Everything stands on those exact triangles. Each building gets a level terrace cut into them,
   // so it is never tilted or buried, however much the hills are exaggerated. AZ.H, the measured height, is never changed.
-  const ST = 4, NW = 241, FLAT = 5.8, BANK = 30; let mesh = null, padKey = '', pads = [];
+  const ST = 4, NW = 241, FLAT = 5.8, BANK = 30; let mesh = null, soft = null, padKey = '', pads = [];
   const edge = (a, b) => { const v = Math.abs(a) >= 480, t = v ? b : a, k = Math.floor(t / 30) * 30, f = (t - k) / 30, q = s => { const [x, y] = v ? [a, s] : [s, b]; return node(Math.round((x + 1980) / 30), Math.round((1980 - y) / 30)); }; return q(k) * (1 - f) + q(k + 30) * f; };
   /** satellite heights carry a metre or two of noise, which turns into spikes when the hills are drawn taller. This evens it out for drawing only */
   const soften = (h, n, r, times, keepEdge) => { let a = h, b = new Float64Array(h.length); for (let t = 0; t < times * 2; t++) { const s = t % 2 ? n : 1, o = t % 2 ? 1 : n; for (let j = 0; j < n; j++) { let sum = 0; const at = i => a[j * o + Math.max(0, Math.min(n - 1, i)) * s]; for (let i = -r; i <= r; i++) sum += at(i); for (let i = 0; i < n; i++) { b[j * o + i * s] = sum / (2 * r + 1); sum += at(i + r + 1) - at(i - r); } } [a, b] = [b, a]; } if (keepEdge) for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const d = Math.min(i, j, n - 1 - i, n - 1 - j); if (d < keepEdge) { const k = j * n + i, w = d / keepEdge; a[k] = h[k] * (1 - w) + a[k] * w; } } return a; };
   let wide = null; const node = (i, j) => { if (!wide) { const h = new Float64Array(133 * 133); for (let q = 0; q < 133; q++) for (let p = 0; p < 133; p++) h[q * 133 + p] = AZ.H(p * 30 - 1980, 1980 - q * 30); wide = soften(h, 133, 1, 2); } return wide[j * 133 + i]; };
   const level = () => {
-    let h = new Float64Array(NW * NW); const at = new Map(), up = pads.map((_, i) => i), root = i => up[i] === i ? i : up[i] = root(up[i]);
-    for (let j = 0; j < NW; j++) for (let i = 0; i < NW; i++) { const a = i * ST - 480, b = 480 - j * ST; h[j * NW + i] = i && j && i < NW - 1 && j < NW - 1 ? AZ.H(a, b) : edge(a, b); } h = mesh = soften(h, NW, 4, 3, 10);
+    let h; const at = new Map(), up = pads.map((_, i) => i), root = i => up[i] === i ? i : up[i] = root(up[i]);
+    if (!soft) { const w = new Float64Array(NW * NW); for (let j = 0; j < NW; j++) for (let i = 0; i < NW; i++) { const a = i * ST - 480, b = 480 - j * ST; w[j * NW + i] = i && j && i < NW - 1 && j < NW - 1 ? AZ.H(a, b) : edge(a, b); } soft = soften(w, NW, 4, 3, 10); } h = mesh = soft.slice();
     pads.forEach((p, n) => { const a = p.rot * Math.PI / 180, c = Math.cos(a), s = Math.sin(a), r = Math.hypot(p.w, p.d) / 2 + FLAT + BANK, lim = v => Math.max(1, Math.min(NW - 2, v)); for (let j = lim(Math.floor((480 - p.y - r) / ST)); j <= lim(Math.ceil((480 - p.y + r) / ST)); j++) for (let i = lim(Math.floor((p.x + 480 - r) / ST)); i <= lim(Math.ceil((p.x + 480 + r) / ST)); i++) { const x = i * ST - 480 - p.x, y = 480 - j * ST - p.y, d = Math.hypot(Math.max(0, Math.abs(x * c + y * s) - p.w / 2), Math.max(0, Math.abs(y * c - x * s) - p.d / 2)) - FLAT; if (d >= BANK) continue; const k = j * NW + i, l = at.get(k); l ? l.push([n, d]) : at.set(k, [[n, d]]); } });
     for (const l of at.values()) { const f = l.filter(q => q[1] <= 0); for (const q of f) up[root(q[0])] = root(f[0][0]); }   // buildings that share ground share one terrace
     const sum = {}; for (const [k, l] of at) for (const g of new Set(l.filter(q => q[1] <= 0).map(q => root(q[0])))) { const s = sum[g] ||= [0, 0]; s[0] += h[k]; s[1]++; } const lv = n => { const s = sum[root(n)]; return s[0] / s[1]; };
     for (const [k, l] of at) { const f = l.find(q => q[1] <= 0); if (f) { h[k] = lv(f[0]); continue; } let keep = 1, a = 0, b = 0; for (const [n, d] of l) { const t = 1 - d / BANK, w = t * t * (3 - 2 * t); keep *= 1 - w; a += w / d * lv(n); b += w / d; } if (b) h[k] = h[k] * keep + a / b * (1 - keep); }
   };
-  AZ.regrade = () => { mesh = wide = null; };
+  AZ.regrade = () => { mesh = wide = soft = null; };
   /** choose which plans' buildings get a terrace. Returns true if the land changed */
   AZ.terrace = ids => {
     const key = [...ids].sort().map(id => id + ':' + (AZ.plans.find(p => p.id === id)?.rev || 0)).join(); if (key === padKey) return false; padKey = key; pads = []; const add = (i, w, d) => pads.push({ x: i.x, y: i.y, rot: i.rot || 0, w, d });
-    for (const p of AZ.plans.filter(p => ids.includes(p.id))) for (const i of [...p.items, ...p.extras.flatMap(e => e.items)]) if (!/treeline|cattle|goats|light/.test(i.type)) { const s = AZ.sizeOf(i); add(i, s[0], s[1]); }
-    for (const q of AZ.existing.homes) for (const i of q.huts) add(i, i.w || i.r * 2, i.d || i.r * 2); mesh = null; return true;
+    for (const p of AZ.plans.filter(p => ids.includes(p.id))) for (const i of [...p.items, ...p.extras.flatMap(e => e.items)]) if (!/treeline|windbreak|cattle|goats|light/.test(i.type)) { const s = AZ.sizeOf(i); add(i, s[0], s[1]); }
+    for (const q of AZ.existing.homes) for (const i of q.huts) add(i, i.w || i.r * 2, i.d || i.r * 2); const old = mesh; mesh = null; AZ.shift = null; if (!old) return true;
+    // the same hills with some terraces moved: note where, so only that part has to be redrawn
+    level(); let a = NW, b = -1, c = NW, d = -1; for (let j = 0; j < NW; j++) for (let i = 0; i < NW; i++) if (Math.abs(mesh[j * NW + i] - old[j * NW + i]) > 1e-6) { if (i < a) a = i; if (i > b) b = i; if (j < c) c = j; if (j > d) d = j; }
+    const now = mesh, x0 = (a - 1) * ST - 480, x1 = (b + 1) * ST - 480, y0 = 480 - (d + 1) * ST, y1 = 480 - (c - 1) * ST; AZ.shift = { none: b < 0, x0, x1, y0, y1, by: (x, y) => x <= x0 || x >= x1 || y <= y0 || y >= y1 ? 0 : (on(now, x, y) - on(old, x, y)) * AZ.S.tall }; return true;
   };
-  const core = (x, y) => { if (!mesh) level(); const a = Math.min(NW - 1.001, (x + 480) / ST), b = Math.min(NW - 1.001, (480 - y) / ST), i = a | 0, j = b | 0, u = a - i, v = b - j, k = j * NW + i, p = mesh[k + 1], q = mesh[k + NW]; if (u + v <= 1) { const o = mesh[k]; return o + (p - o) * u + (q - o) * v; } const o = mesh[k + NW + 1]; return o + (q - o) * (1 - u) + (p - o) * (1 - v); };
+  /** move everything lying on the ground up or down with it */
+  AZ.follow = g => { const s = AZ.shift; g.traverse(m => { const p = !m.isInstancedMesh && m.geometry?.attributes.position; if (!p) return; const a = p.array; let hit = false; for (let i = 0; i < a.length; i += 3) { const d = s.by(a[i], -a[i + 2]); if (d) { a[i + 1] += d; hit = true; } } if (hit) p.needsUpdate = true; }); };
+  const on = (mesh, x, y) => { const a = Math.min(NW - 1.001, (x + 480) / ST), b = Math.min(NW - 1.001, (480 - y) / ST), i = a | 0, j = b | 0, u = a - i, v = b - j, k = j * NW + i, p = mesh[k + 1], q = mesh[k + NW]; if (u + v <= 1) { const o = mesh[k]; return o + (p - o) * u + (q - o) * v; } const o = mesh[k + NW + 1]; return o + (q - o) * (1 - u) + (p - o) * (1 - v); };
+  const core = (x, y) => { if (!mesh) level(); return on(mesh, x, y); };
   // outside the plot the land is drawn as 30 m triangles, so things there stand on those triangles and never hover
   const far = (x, y) => { const a = Math.max(0, Math.min(131.999, (x + 1980) / 30)), b = Math.max(0, Math.min(131.999, (1980 - y) / 30)), i = a | 0, j = b | 0, u = a - i, v = b - j, p = node(i + 1, j), q = node(i, j + 1); if (u + v <= 1) { const o = node(i, j); return o + (p - o) * u + (q - o) * v; } const o = node(i + 1, j + 1); return o + (q - o) * (1 - u) + (p - o) * (1 - v); };
   AZ.Y = (x, y) => ((Math.abs(x) >= 480 || Math.abs(y) >= 480 ? far(x, y) : core(x, y)) - AZ.BASE) * AZ.S.tall; AZ.v = (x, y, up = 0) => new T.Vector3(x, AZ.Y(x, y) + up, -y);

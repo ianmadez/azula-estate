@@ -11,7 +11,7 @@
     AZ.env = { site: j.site, existing: j.existing, assets: j.assets, trees: AZ.trees, height: AZ.Hs.survey }; AZ.ideas.start(); AZ.plans = AZ.base.map(p => AZ.wire.arrange(p, AZ.ideas.on(p.id), AZ.env));
   };
   /** swap in a rearranged plan and rebuild what is on screen */
-  AZ.replan = p => { const i = AZ.plans.findIndex(q => q.id === p.id); p.rev = (AZ.plans[i].rev || 0) + 1; AZ.plans[i] = p; if (!AZ.ready || AZ.plan.id !== p.id) { delete AZ.worlds?.[p.id]; return; } dropWorld(p.id); AZ.plan = p; if (AZ.terrace(AZ.swipe.on ? [p.id, AZ.swipe.other] : [p.id])) reland(); AZ.world = AZ.need(p.id); after(); };
+  AZ.replan = p => { const i = AZ.plans.findIndex(q => q.id === p.id); p.rev = (AZ.plans[i].rev || 0) + 1; AZ.plans[i] = p; if (!AZ.ready || AZ.plan.id !== p.id) { delete AZ.worlds?.[p.id]; return; } AZ.salvage(AZ.worlds[p.id]); dropWorld(p.id); AZ.plan = p; if (AZ.terrace(AZ.swipe.on ? [p.id, AZ.swipe.other] : [p.id])) reland(); AZ.world = AZ.need(p.id); AZ.discard(); after(); };
   /** build the 3D scene, the first time the map is opened. tick(share, words) moves the loading bar */
   AZ.open = async tick => {
     const d = D, step = async (n, t) => { tick(n, t); await pause(); }; await step(.2, 'Reading the survey'); const link = /^#v=(.+)/.exec(location.hash), sh = link && AZ.readShare(link[1]); if (sh) { Object.assign(S, sh.S); AZ.over = sh.o; AZ.heightSource(); }
@@ -20,17 +20,18 @@
      AZ.plan = first; await step(.65, 'Planting trees and crops'); AZ.carpet = new AZ.Carpet(E.r && S.quality === 'fast' ? { tall: 900, low: 2200, grass: 3500 } : { tall: 3200, low: 8000, grass: 9000 }); AZ.carpet.g.visible = false; E.scene.add(AZ.carpet.g);
     AZ.need(first.id); await step(.85, 'Opening the gate'); AZ.startUI(); AZ.usePlan(first.id, true); AZ.ready = true; if (sh) V.set(Object.fromEntries(['th', 'ph', 'x', 'y', 'z', 'span'].map((k, i) => [k, sh.v[i]]))); else { V.set(V.frame(AZ.site.boundary, -.25, .78, 1.6)); const f = AZ.looks.first(); if (f) AZ.looks.look(f, 2200); else V.view('iso', 2200); } await step(1, 'Ready');
   };
-  AZ.heightSource = () => { AZ.H = AZ.Hs[S.height] || AZ.Hs.survey; AZ.regrade(); };
+  AZ.heightSource = () => { AZ.shift = null; AZ.H = AZ.Hs[S.height] || AZ.Hs.survey; AZ.regrade(); };
 
   // ---------- plans ----------
   AZ.need = id => AZ.worlds[id] || AZ.makeWorld(AZ.plans.find(p => p.id === id));
   AZ.show = id => { for (const k in AZ.worlds) AZ.worlds[k].groups.visible = k === id; const W = AZ.worlds[id]; if (W) G.use(W); };
   AZ.usePlan = (id, first) => { if (!first && AZ.world?.id === id) return; if (!first) { AZ.over = {}; if (AZ.world && AZ.world.plan.zones.length) dropWorld(AZ.world.id); } AZ.sel = null; $('#card').hidden = true; V.mark(null); if (AZ.terrace(AZ.swipe.on && id !== AZ.swipe.other ? [id, AZ.swipe.other] : [id])) reland(); AZ.world = AZ.need(id); AZ.plan = AZ.world.plan; AZ.store.set('plan', id); if (AZ.swipe.on && id === AZ.swipe.other) AZ.setSwipe(false); after(); };
   function after() { AZ.show(AZ.plan.id); AZ.apply(AZ.world); V.worldLabels(AZ.world); AZ.refresh(); AZ.drawNotes(); G.stale('s-use'); G.sheet(AZ.world); G.cutout(); if (AZ.carpet) AZ.carpet.at = null; V.lod(true); V.walk.dirty = true; E.redraw(); }
-  function dropWorld(id) { const W = AZ.worlds[id]; if (!W) return; E.scene.remove(W.groups); AZ.free(W.groups); W.map?.dispose(); delete AZ.worlds[id]; }
+  function dropWorld(id) { const W = AZ.worlds[id]; if (!W) return; E.scene.remove(W.groups); AZ.free(W.groups); if (W.map && !G.spare) G.spare = { canvas: W.canvas, map: W.map }; else W.map?.dispose(); delete AZ.worlds[id]; }
   /** build the current plan again, after trying a different crop */
   AZ.rebuild = () => { const s = AZ.sel; dropWorld(AZ.plan.id); AZ.world = AZ.need(AZ.plan.id); after(); if (s) AZ.select(AZ.world.things.find(t => t.kind === s.kind && t.data.id === s.data.id && t.data.name === s.data.name) || null); };
-  function reland() { G.shape(); G.paintAround(); for (const k in AZ.siteG) { E.scene.remove(AZ.siteG[k]); AZ.free(AZ.siteG[k]); } AZ.makeSite(); G.stale(); for (const k in AZ.worlds) dropWorld(k); if (AZ.swipe.on) AZ.need(AZ.swipe.other); }
+  function reland() { if (AZ.shift && AZ.siteG) { G.reshape(); if (!AZ.shift.none) for (const k in AZ.siteG) if (!/around|powerFar/.test(k)) AZ.follow(AZ.siteG[k]); if (!AZ.shift.none) AZ.settleSpare(); G.stale('s-use'); AZ.shift = null; for (const k in AZ.worlds) dropWorld(k); if (AZ.swipe.on) AZ.need(AZ.swipe.other); return; }
+    AZ.discard(); G.shape(); G.paintAround(); for (const k in AZ.siteG) { E.scene.remove(AZ.siteG[k]); AZ.free(AZ.siteG[k]); } AZ.makeSite(); G.stale(); for (const k in AZ.worlds) dropWorld(k); if (AZ.swipe.on) AZ.need(AZ.swipe.other); }
   /** the swipe view shows two plans on one ground, so both sets of buildings need their terraces */
   AZ.reterrace = () => { if (AZ.terrace(AZ.swipe.on ? [AZ.plan.id, AZ.swipe.other] : [AZ.plan.id])) AZ.rebuildAll(); };
   AZ.rebuildAll = () => { const s = AZ.sel; AZ.select(null); reland(); E.light(); V.sky(); AZ.world = AZ.need(AZ.plan.id); after(); if (s) AZ.select(AZ.world.things.find(t => t.kind === s.kind && t.data.id === s.data.id) || null); };

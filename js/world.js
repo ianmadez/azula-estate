@@ -11,8 +11,13 @@
   function rowsOf(plan) {
     return plan.zones.filter(z => ['crop', 'veg'].includes(z.use) || (z.use === 'paddock' && AZ.crops[C.cropOf(z, AZ.over)]?.watered)).map(z => { const c = AZ.crops[C.cropOf(z, AZ.over)], k = c.kc[S.month], wet = C.isWatered(z, AZ.crops, AZ.over), rainy = S.month < 4 || S.month > 9; return { id: z.id, poly: z.poly, angle: z.rowAngle || 0, h: c.height, space: c.spacing, c: c.color, head: c.head, mix: c.mix, grow: k && (wet || rainy) ? Math.min(1, .15 + k * .85) : 0 }; });
   }
+  /** fences and crop rows are carried over to the new picture when nothing about them changed */
+  let spare = {}; const kept = (k, key) => { const s = spare[k]; if (!s || s.key !== key) return null; delete spare[k]; return s.objs; };
+  AZ.salvage = W => { AZ.discard(); if (W) for (const k of ['fences', 'crops']) { const g = W.layers[k]; if (g && W.keys[k]) { spare[k] = { key: W.keys[k], objs: [...g.children] }; g.clear(); } } };
+  AZ.discard = () => { for (const k in spare) spare[k].objs.forEach(AZ.free); spare = {}; };
+  AZ.settleSpare = () => { for (const k in spare) spare[k].objs.forEach(AZ.follow); };
   AZ.makeWorld = plan => {
-    const W = { plan, id: plan.id, layers: {}, things: [], shade: [], groups: new T.Group(), trees: [], labels: [] }; AZ.engine.scene.add(W.groups);
+    const W = { plan, id: plan.id, layers: {}, things: [], shade: [], groups: new T.Group(), trees: [], labels: [], keys: {} }; AZ.engine.scene.add(W.groups);
     const layer = (k, g) => { (W.layers[k] ||= (() => { const q = new T.Group(); W.groups.add(q); return q; })()).add(g); return g; }, today = !plan.zones.length;
     const thing = (t, i, l, o = {}) => { const [w, d, h] = AZ.sizeOf(i), q = { kind: t, data: i, layer: l, x: i.x, y: i.y, rot: i.rot || 0, w, d, h, z: AZ.Y(i.x, i.y), ...o }; W.things.push(q); return q; };
     W.rows = today ? [] : rowsOf(plan); const auto = plan.roads.filter(r => r.auto || r.moved), yards = [...plan.yards || [], ...plan.zones.filter(z => z.within)]; W.bare = !auto.length && !yards.length ? null : (x, y) => yards.some(q => C.inside(q.poly, x, y)) || auto.some(r => C.lineDist(r.p, x, y) < r.w / 2 + .7);
@@ -20,15 +25,16 @@
     // buildings, one batch for the base plan and one for each extra
     const sets = [['base', plan.items], ...plan.extras.map(e => ['x:' + e.id, e.items])];
     for (const [k, items] of sets) {
-      const b = new AZ.Batch(), an = new AZ.Batch(), bh = new AZ.Batch();
+      const b = new AZ.Pile(), an = new AZ.Batch(), bh = new AZ.Batch(), lifts = [];
       for (const i of items) {
-        if (i.type === 'treeline') { const p = i.p, L = C.length(p), n = Math.floor(L / i.gap); W.trees.push({ set: k, kind: i.h > 7 ? 'gum' : 'jaca', list: Array.from({ length: n + 1 }, (_, j) => { let d = j * L / n; for (let s = 1; s < p.length; s++) { const l = C.dist(p[s - 1], p[s]); if (d <= l + .01) return { x: p[s - 1][0] + (p[s][0] - p[s - 1][0]) * d / l, y: p[s - 1][1] + (p[s][1] - p[s - 1][1]) * d / l, h: i.h * (.85 + AZ.hash(j, L) * .3), w: i.h > 7 ? .75 : 1.05, c: i.h > 7 ? '#55804a' : JAC(), jac: i.h <= 7 }; d -= l; } return { x: p.at(-1)[0], y: p.at(-1)[1], h: i.h, w: .8 }; }) }); continue; }
-        AZ.reseed(Math.abs(Math.round(i.x * 31 + i.y * 17)) + 5);
-        if (i.type === 'cattle' || i.type === 'goats') { AZ.build.herd(an, i); thing('item', i, 'animals', { set: k }); continue; }
+        const tr = i.type === 'windbreak'; if (tr) thing('item', i, 'buildings', { set: k });
+        if (tr || i.type === 'treeline') { const ta = (i.rot || 0) * Math.PI / 180, tx = Math.cos(ta) * (i.w || 0) / 2, ty = Math.sin(ta) * (i.w || 0) / 2, p = i.p || [[i.x - tx, i.y - ty], [i.x + tx, i.y + ty]], L = C.length(p), n = Math.floor(L / i.gap); W.trees.push({ set: k, kind: i.h > 7 ? 'gum' : 'jaca', list: Array.from({ length: n + 1 }, (_, j) => { let d = j * L / n; for (let s = 1; s < p.length; s++) { const l = C.dist(p[s - 1], p[s]); if (d <= l + .01) return { x: p[s - 1][0] + (p[s][0] - p[s - 1][0]) * d / l, y: p[s - 1][1] + (p[s][1] - p[s - 1][1]) * d / l, h: i.h * (.85 + AZ.hash(j, L) * .3), w: i.h > 7 ? .75 : 1.05, c: i.h > 7 ? '#55804a' : JAC(), jac: i.h <= 7 }; d -= l; } return { x: p.at(-1)[0], y: p.at(-1)[1], h: i.h, w: .8 }; }) }); continue; }
+        AZ.reseed(AZ.seedOf(i));
+        if (i.type === 'cattle' || i.type === 'goats') { const m = an.mark(); AZ.build.herd(an, i); lifts.push([thing('item', i, 'animals', { set: k, parts: an.since(m) }), 1]); continue; }
         const f = AZ.build[i.type]; if (!f) { console.warn('No builder for', i.type); continue; } const [w, d] = AZ.sizeOf(i), { up, drop, tilt } = AZ.stand(i, w, d);
-        (i.type === 'borehole' ? bh : b).at(i.x, i.y, i.rot, q => { f(q, i); if (drop > .15 && i.type !== 'light') i.r ? q.cyl('concrete', 0, -drop - .5, 0, i.r + .3, i.r + .3, drop + .52, '#c4bcae', 24) : q.mid('concrete', 0, -drop - .5, 0, w + .84, drop + .52, d + .84, '#c4bcae'); }, up, tilt); thing('item', i, i.type === 'borehole' ? 'boreholes' : 'buildings', { set: k, z: up, tilt }); W.shade.push({ x: i.x, y: i.y, rot: i.rot, w, d, r: i.r && i.r * 1.5, set: k.startsWith('x:') ? k.slice(2) : '' });
+        const make = to => to.at(i.x, i.y, i.rot, q => { AZ.reseed(AZ.seedOf(i)); f(q, i); if (drop > .15 && i.type !== 'light') i.r ? q.cyl('concrete', 0, -drop - .5, 0, i.r + .3, i.r + .3, drop + .52, '#c4bcae', 24) : q.mid('concrete', 0, -drop - .5, 0, w + .84, drop + .52, d + .84, '#c4bcae'); }, up, tilt); let parts; if (i.type === 'borehole') make(bh); else parts = b.add(JSON.stringify([i, up, drop, tilt]), make); lifts.push([thing('item', i, i.type === 'borehole' ? 'boreholes' : 'buildings', { set: k, z: up, tilt, parts }), 0]); W.shade.push({ x: i.x, y: i.y, rot: i.rot, w, d, r: i.r && i.r * 1.5, set: k.startsWith('x:') ? k.slice(2) : '' });
       }
-      const g = new T.Group(); g.add(b.build()); g.userData.set = k; layer('buildings', g); const a2 = an.build(); a2.userData.set = k; layer('animals', a2); if (Object.keys(bh.m).length) layer('boreholes', bh.build());
+      const g = new T.Group(), gb = b.build(); g.add(gb); g.userData.set = k; layer('buildings', g); const a2 = an.build(); a2.userData.set = k; layer('animals', a2); for (const [t, herd] of lifts) t.group = herd ? a2 : gb; if (Object.keys(bh.m).length) layer('boreholes', bh.build());
     }
 
     // homes that are already there
@@ -42,14 +48,14 @@
     for (const t of W.trees) { t.mesh = new AZ.Trees(t.kind, t.list); t.mesh.g.userData.set = t.set; layer('trees', t.mesh.g); for (const q of t.list) if (Math.abs(q.x) < 478 && Math.abs(q.y) < 478) W.shade.push({ x: q.x, y: q.y, r: q.h * (t.kind === 'gum' ? .4 : .62), set: t.set.startsWith('x:') ? t.set.slice(2) : '' }); }
 
     // rows of crops, seen from above
-    if (W.rows.length) layer('crops', ridges(W.rows, W.bare));
+    if (W.rows.length) { const key = W.keys.crops = JSON.stringify([W.rows, yards.map(y => y.poly), auto.map(r => [r.p, r.w])]), had = kept('crops', key); (had || [ridges(W.rows, W.bare)]).forEach(o => layer('crops', o)); }
 
     // fences
-    const fb = new AZ.Batch(), wire = [], F = [...plan.fences]; if (plan.fenceBoundary) F.push(AZ.rules.boundaryFence(plan, AZ.site, AZ.existing));
+    const fb = new AZ.Batch(), wire = [], F = [...plan.fences]; if (plan.fenceBoundary) F.push(AZ.rules.boundaryFence(plan, AZ.site, AZ.existing)); const fkey = JSON.stringify(F.map(f => [f.kind, f.p, f.gates])), had = kept('fences', fkey); W.keys.fences = fkey;
     for (const f of F) { const rail = f.kind === 'rail', h = f.kind === 'boundary' ? 1.7 : f.kind === 'mesh' ? 1.8 : 1.25, st = f.kind === 'boundary' ? 4 : 3, p = drape(f.p, st), gap = q => (f.gates || []).some(g => C.dist(g, q) < 2.8); W.things.push({ kind: 'fence', data: f, layer: 'fences', nopick: true, p: f.p });
-      p.forEach((q, i) => { if (gap(q)) return; fb.at(q[0], q[1], 0, b => b.mid('wood', 0, -.3, 0, .11, h + .3, .11, rail ? '#f4f1e8' : '#7b6247')); const r = p[i + 1]; if (!r || gap(r)) return; if (rail) for (const y of [.5, .95]) fb.at(0, 0, 0, b => b.bar('plain', [q[0], AZ.Y(...q) + y, -q[1]], [r[0], AZ.Y(...r) + y, -r[1]], .045, '#f4f1e8', 4), 0); else for (let y = .3; y <= h; y += f.kind === 'mesh' ? .3 : .42) strand(wire, [q, r], y); });
-      for (const [gn, g] of (f.kind === 'boundary' ? [] : f.gates || []).entries()) { let a = 0, best = 1e9; f.p.forEach((q, i) => { if (i) { const d = C.segDist(...g, f.p[i - 1], q); if (d < best) { best = d; a = Math.atan2(q[1] - f.p[i - 1][1], q[0] - f.p[i - 1][0]); } } }); fb.at(g[0], g[1], a * 57.2958, b => { for (const s of [-1, 1]) b.mid('wood', s * 2, -.4, 0, .2, 1.9, .2, '#5a4029'); b.move(-1.9, 0, 0, 38, q => { for (let y = .3; y < 1.3; y += .24) q.bar('plain', [0, y, 0], [3.7, y, 0], .03, '#c9d0cb', 4); q.bar('plain', [0, .3, 0], [3.7, 1.26, 0], .03, '#c9d0cb', 4); }); }, AZ.Y(...g), AZ.stand({ x: g[0], y: g[1], rot: a * 57.2958, type: 'gate' }, 4, .4, true).tilt); W.things.push({ kind: 'gate', layer: 'fences', data: { id: `${f.id}:${gn}`, name: `${f.name.replace(/ fence$/, '')} gate`, fence: f, n: gn, auto: f.autoGates?.includes(gn) }, x: g[0], y: g[1], rot: a * 57.2958, w: 4.6, d: 1.4, h: 1.7, z: AZ.Y(...g) }); } }
-    if (F.length) { layer('fences', fb.build()); layer('fences', line(wire, '#8b9490', { a: .75 })); }
+      if (!had) p.forEach((q, i) => { if (gap(q)) return; fb.at(q[0], q[1], 0, b => b.mid('wood', 0, -.3, 0, .11, h + .3, .11, rail ? '#f4f1e8' : '#7b6247')); const r = p[i + 1]; if (!r || gap(r)) return; if (rail) for (const y of [.5, .95]) fb.at(0, 0, 0, b => b.bar('plain', [q[0], AZ.Y(...q) + y, -q[1]], [r[0], AZ.Y(...r) + y, -r[1]], .045, '#f4f1e8', 4), 0); else for (let y = .3; y <= h; y += f.kind === 'mesh' ? .3 : .42) strand(wire, [q, r], y); });
+      for (const [gn, g] of (f.kind === 'boundary' ? [] : f.gates || []).entries()) { let a = 0, best = 1e9; f.p.forEach((q, i) => { if (i) { const d = C.segDist(...g, f.p[i - 1], q); if (d < best) { best = d; a = Math.atan2(q[1] - f.p[i - 1][1], q[0] - f.p[i - 1][0]); } } }); if (!had) fb.at(g[0], g[1], a * 57.2958, b => { for (const s of [-1, 1]) b.mid('wood', s * 2, -.4, 0, .2, 1.9, .2, '#5a4029'); b.move(-1.9, 0, 0, 38, q => { for (let y = .3; y < 1.3; y += .24) q.bar('plain', [0, y, 0], [3.7, y, 0], .03, '#c9d0cb', 4); q.bar('plain', [0, .3, 0], [3.7, 1.26, 0], .03, '#c9d0cb', 4); }); }, AZ.Y(...g), AZ.stand({ x: g[0], y: g[1], rot: a * 57.2958, type: 'gate' }, 4, .4, true).tilt); W.things.push({ kind: 'gate', layer: 'fences', data: { id: `${f.id}:${gn}`, name: `${f.name.replace(/ fence$/, '')} gate`, fence: f, n: gn, auto: f.autoGates?.includes(gn) }, x: g[0], y: g[1], rot: a * 57.2958, w: 4.6, d: 1.4, h: 1.7, z: AZ.Y(...g) }); } }
+    if (had) had.forEach(o => layer('fences', o)); else if (F.length) { layer('fences', fb.build()); layer('fences', line(wire, '#8b9490', { a: .75 })); }
     pipesOf(W, layer); cablesOf(W, layer);
     if (plan.zones.some(z => z.lots)) lotsOf(W, layer);
     for (const z of plan.zones) W.things.push({ kind: 'zone', data: z, layer: 'zones' }); if (today) for (const f of AZ.existing.fields) W.things.push({ kind: 'field', data: f, layer: 'zones' });
