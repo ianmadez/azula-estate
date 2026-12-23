@@ -7,7 +7,7 @@
   let D; AZ.prepare = d => {
     D = d; const j = AZ.json = d.json, u16 = b => new Uint16Array(b.slice().buffer); Object.assign(AZ, { site: j.site, existing: j.existing, uses: j.uses, crops: j.crops, rates: j.rates }); AZ.assets = j.assets; AZ.base = j.plans.map(p => C.assemble(p, j.packs)); AZ.Hs = { survey: C.heights(u16(d.files['height-survey']), j.site.half, 10), satellite: C.heights(u16(d.files['height-satellite']), j.site.half, 10) };
     const t = new Int16Array(d.files.trees.slice().buffer); AZ.trees = []; for (let i = 0; i < t.length; i += 3) AZ.trees.push([t[i] / 10, t[i + 1] / 10, t[i + 2] / 10]); AZ.ctx = { boundary: j.site.boundary, climate: j.site.climate, crops: j.crops, rates: j.rates, trees: AZ.trees };
-    const saved = AZ.store.get('settings', {}); for (const k in saved) if (k in S && typeof saved[k] === typeof S[k]) S[k] = saved[k]; S.spread = +S.spread || 0; AZ.heightSource();
+    const saved = AZ.store.get('settings', {}); for (const k in saved) if (k in S && typeof saved[k] === typeof S[k]) S[k] = saved[k]; if (!/^#v=/.test(location.hash)) { const f = AZ.looks.first(); if (f) Object.assign(S, AZ.S0, f.S); } S.spread = +S.spread || 0; AZ.heightSource();
     AZ.env = { site: j.site, existing: j.existing, assets: j.assets, trees: AZ.trees, height: AZ.Hs.survey }; AZ.ideas.start(); AZ.plans = AZ.base.map(p => AZ.wire.arrange(p, AZ.ideas.on(p.id), AZ.env));
   };
   /** swap in a rearranged plan and rebuild what is on screen */
@@ -18,7 +18,7 @@
     const [photo, around, water] = await Promise.all([img(d.files.photo), img(d.files.around), img(d.files.water)]);
     await step(.35, 'Shaping the land'); const first = AZ.plans.find(p => p.id === (sh?.p || AZ.store.get('plan'))) || AZ.plans.find(p => p.zones.length) || AZ.plans[0]; AZ.terrace([first.id]); E.start(); E.light(); G.start(photo, around, water); await step(.5, 'Marking the boundary'); AZ.makeSite(); V.start(); V.siteLabels();
      AZ.plan = first; await step(.65, 'Planting trees and crops'); AZ.carpet = new AZ.Carpet(E.r && S.quality === 'fast' ? { tall: 900, low: 2200, grass: 3500 } : { tall: 3200, low: 8000, grass: 9000 }); AZ.carpet.g.visible = false; E.scene.add(AZ.carpet.g);
-    AZ.need(first.id); await step(.85, 'Opening the gate'); AZ.startUI(); AZ.usePlan(first.id, true); AZ.ready = true; if (sh) V.set(Object.fromEntries(['th', 'ph', 'x', 'y', 'z', 'span'].map((k, i) => [k, sh.v[i]]))); else { V.set(V.frame(AZ.site.boundary, -.25, .78, 1.6)); V.view('iso', 2200); } await step(1, 'Ready');
+    AZ.need(first.id); await step(.85, 'Opening the gate'); AZ.startUI(); AZ.usePlan(first.id, true); AZ.ready = true; if (sh) V.set(Object.fromEntries(['th', 'ph', 'x', 'y', 'z', 'span'].map((k, i) => [k, sh.v[i]]))); else { V.set(V.frame(AZ.site.boundary, -.25, .78, 1.6)); const f = AZ.looks.first(); if (f) AZ.looks.look(f, 2200); else V.view('iso', 2200); } await step(1, 'Ready');
   };
   AZ.heightSource = () => { AZ.H = AZ.Hs[S.height] || AZ.Hs.survey; AZ.regrade(); };
 
@@ -46,10 +46,15 @@
   // ---------- one place that reacts to every setting ----------
   AZ.set = (k, v, force) => {
     if (S[k] === v && !force) return; S[k] = v; const keep = {}; for (const q in S) if (S[q] !== AZ.S0[q]) keep[q] = S[q]; AZ.store.set('settings', keep);
-    if (k === 'ground' || k === 'roads' || k === 'grid') { for (const w of Object.values(AZ.worlds)) G.paint(w, S.ground); for (const w of Object.values(AZ.worlds)) AZ.apply(w); if (AZ.carpet) AZ.carpet.at = null; V.lod(true); } else if (k === 'month') { G.paintAround(); for (const q in AZ.worlds) dropWorld(q); if (AZ.swipe.on) AZ.need(AZ.swipe.other); AZ.world = AZ.need(AZ.plan.id); E.light(); V.sky(); const s = AZ.sel; after(); if (s) AZ.select(AZ.world.things.find(t => t.kind === s.kind && t.data.id === s.data.id) || null); }
+    if (k === 'ground' || k === 'roads') { for (const w of Object.values(AZ.worlds)) G.paint(w, S.ground); for (const w of Object.values(AZ.worlds)) AZ.apply(w); if (AZ.carpet) AZ.carpet.at = null; V.lod(true); } else if (k === 'month') { G.paintAround(); for (const q in AZ.worlds) dropWorld(q); if (AZ.swipe.on) AZ.need(AZ.swipe.other); AZ.world = AZ.need(AZ.plan.id); E.light(); V.sky(); const s = AZ.sel; after(); if (s) AZ.select(AZ.world.things.find(t => t.kind === s.kind && t.data.id === s.data.id) || null); }
     else if (k === 'hour' || k === 'shadows') { E.light(); V.sky(); V.lod(true); } else if (k === 'tall' || k === 'height') { AZ.heightSource(); AZ.rebuildAll(); } else if (k === 'unit') { AZ.refresh(); if (AZ.sel) AZ.select(AZ.sel); } else if (k === 'quality') { E.quality(); if (AZ.carpet) AZ.carpet.at = null; V.lod(true); } else if (k.startsWith('s-') || k === 'spread') G.sheet(AZ.world);
     else { for (const w of Object.values(AZ.worlds)) AZ.apply(w); if (k === 'crops' && v && S.ground !== 'natural') AZ.say('Crops show on the Natural ground.'); if (k === 'lots') AZ.refresh(); if (k === 'strip' && v) AZ.say('Nothing may be built in this strip.'); if (k === 'deep' && v) AZ.say('The land is see-through now. Neither borehole has been drilled; depths are the survey\'s suggestions.', 7000); }
     AZ.tell('set', k); document.querySelectorAll(`#c-${k}`).forEach(i => { i.checked = v; }); document.querySelectorAll(`[data-seg="${k}"]`).forEach(b => b.setAttribute('aria-pressed', b.dataset.v === String(v))); if (k === 'month') $('#month').value = v; AZ.legend(); E.redraw();
+  };
+  /** change many settings at once, rebuilding the picture only once */
+  AZ.setMany = t => {
+    const d = Object.keys(AZ.S0).filter(k => k in t && typeof t[k] === typeof S[k] && t[k] !== S[k]); if (!d.length) return; if (!d.some(k => /^(ground|roads|month|tall|height|quality|hour|unit)$/.test(k))) { d.forEach(k => AZ.set(k, t[k])); return; }
+    for (const k of d) S[k] = t[k]; const keep = {}; for (const q in S) if (S[q] !== AZ.S0[q]) keep[q] = S[q]; AZ.store.set('settings', keep); AZ.heightSource(); if (d.includes('quality')) E.quality(); AZ.rebuildAll(); AZ.marks(); d.forEach(k => AZ.tell('set', k)); E.redraw();
   };
   AZ.lock = () => { AZ.store.drop('key'); history.replaceState(null, '', location.pathname); location.reload(); };
 })(window.AZ);

@@ -84,7 +84,6 @@
     if (!code && mode !== 'photo') {                             // soft contact shade, baked in so it costs nothing while moving
       for (const o of W.shade) { if (o.set && !AZ.extraOn(W, o.set)) continue; const X = (o.x + 480) * k, Y = (480 - o.y) * k; if (o.r) { const r = o.r * k, g = x.createRadialGradient(X, Y, 0, X, Y, r); g.addColorStop(0, 'rgba(22,24,8,.46)'); g.addColorStop(.55, 'rgba(22,24,8,.26)'); g.addColorStop(1, 'rgba(22,24,8,0)'); x.fillStyle = g; x.fillRect(X - r, Y - r, r * 2, r * 2); } else { x.save(); x.translate(X, Y); x.rotate(-(o.rot || 0) * Math.PI / 180); for (let i = 4; i > 0; i--) { const e = i * .55 * k; x.fillStyle = 'rgba(24,20,10,.12)'; x.beginPath(); x.roundRect(-o.w * k / 2 - e, -o.d * k / 2 - e, o.w * k + e * 2, o.d * k + e * 2, e); x.fill(); } x.restore(); } }
     }
-    if (AZ.S.grid) { x.strokeStyle = 'rgba(20,40,25,.35)'; x.lineWidth = 1; for (let i = -450; i <= 450; i += 50) { x.beginPath(); x.moveTo((i + 480) * k, 0); x.lineTo((i + 480) * k, n); x.moveTo(0, (480 - i) * k); x.lineTo(n, (480 - i) * k); x.stroke(); } }
     W.map ||= texOf(c); W.map.needsUpdate = true; AZ.tell('painted'); return W.map;
   };
   const box = (p, k) => { const X = p.map(q => (q[0] + 480) * k), Y = p.map(q => (480 - q[1]) * k), a = Math.min(...X), b = Math.min(...Y); return [a - 2, b - 2, Math.max(Math.max(...X) - a, Math.max(...Y) - b) + 4]; };

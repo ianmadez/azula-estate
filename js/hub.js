@@ -11,6 +11,7 @@
   let opening = false;
   async function route() {
     if (!AZ.json) return; const h = location.hash, to = h.startsWith('#v=') ? 'map' : h.slice(2) || 'hub';
+    if (to !== 'map' && AZ.ready) { AZ.arr.toggle(false); if (AZ.view.touring()) AZ.view.tour(false); }
     if (to === 'map') { if (!AZ.ready) { if (opening) return; opening = true; if (!await AZ.loadMap()) return; opening = false; if (location.hash.startsWith('#v=')) history.replaceState(null, '', '#/map'); else if (location.hash !== '#/map') return route(); } AZ.page('map'); const o = todo; todo = null; if (o) setTimeout(() => apply(o), AZ.calm ? 0 : 350); return; }
     if (to === 'hub' || !PAGE[to]) { hub(); AZ.page('hub'); return; }
     const t = $('#topic-body'), [title, say, make] = PAGE[to], fill = () => { t.replaceChildren(el('h1', { text: title, tabindex: -1 }), el('p', { class: 'say', text: say() }), ...make()); $('#topic').scrollTop = 0; t.querySelector('h1').focus({ preventScroll: true }); };

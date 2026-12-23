@@ -7,7 +7,7 @@
   const mk = (p, close) => { const b = new AZ.Batch(), q = p.length > 1 ? AZ.drape(close ? [...p, p[0]] : p, 6) : []; for (let i = 1; i < q.length; i++) b.at(0, 0, 0, z => z.bar('glow', [q[i - 1][0], AZ.Y(...q[i - 1]) + 1.2, -q[i - 1][1]], [q[i][0], AZ.Y(...q[i]) + 1.2, -q[i][1]], .45, '#c8551b', 5), 0); const r = Math.max(.5, V.state().span / 420); for (const a of p) b.at(a[0], a[1], 0, z => z.cyl('glow', 0, .6, 0, r, r, r * .6, '#e8842a', 10)); return b.build({ cast: false }); };
   const drop = g => { if (g) { E.scene.remove(g); AZ.free(g); } };
   const len3 = p => { const q = AZ.drape(p, 3); let l = 0; for (let i = 1; i < q.length; i++) l += Math.hypot(C.dist(q[i - 1], q[i]), AZ.H(...q[i]) - AZ.H(...q[i - 1])); return l; };
-  tool.start = k => { if (AZ.walking || V.flying()) return; if (tool.on === k) return tool.stop(); tool.stop(); tool.on = k; tool.pts = []; AZ.select(null); $('#stage').classList.add('aim'); document.querySelectorAll('[data-tool]').forEach(b => b.setAttribute('aria-pressed', b.dataset.tool === k)); AZ.say(SAY[k], 1e6); };
+  tool.start = k => { if (AZ.walking || V.flying()) return; if (tool.on === k) return tool.stop(); AZ.arr.toggle(false); tool.stop(); tool.on = k; tool.pts = []; AZ.select(null); $('#stage').classList.add('aim'); document.querySelectorAll('[data-tool]').forEach(b => b.setAttribute('aria-pressed', b.dataset.tool === k)); AZ.say(SAY[k], 1e6); };
   tool.stop = () => { drop(live); live = null; V.drop(tool.lb); tool.lb = null; tool.on = null; tool.pts = []; $('#stage').classList.remove('aim'); document.querySelectorAll('[data-tool]').forEach(b => b.setAttribute('aria-pressed', false)); AZ.say(); E.redraw(); };
   tool.clear = () => { tool.made.splice(0).forEach(m => { drop(m.g); V.drop(m.l); }); $('#profile').hidden = true; E.redraw(); };
   /** snap to corners of areas and the boundary when close on screen */
@@ -29,7 +29,7 @@
 
   // ---------- swipe between two plans ----------
   AZ.swipe = { on: false, at: .5, other: 'today' }; const bar = $('#swipe');
-  AZ.setSwipe = on => { if (AZ.walking) return; const s = AZ.swipe; if (on && AZ.world.id === s.other) { const o = AZ.plans.find(p => p.id !== s.other); AZ.usePlan(o.id); } s.on = on; bar.hidden = !on; $('#b-swipe').setAttribute('aria-pressed', on); AZ.reterrace(); if (on) { AZ.need(s.other); place(); AZ.say('Drag the line. Left is today, right is the plan.', 6000); } AZ.show(AZ.plan.id); E.redraw(); };
+  AZ.setSwipe = on => { if (AZ.walking) return; if (on) AZ.arr.toggle(false); const s = AZ.swipe; if (on && AZ.world.id === s.other) { const o = AZ.plans.find(p => p.id !== s.other); AZ.usePlan(o.id); } s.on = on; bar.hidden = !on; $('#b-swipe').setAttribute('aria-pressed', on); AZ.reterrace(); if (on) { AZ.need(s.other); place(); AZ.say('Drag the line. Left is today, right is the plan.', 6000); } AZ.show(AZ.plan.id); E.redraw(); };
   const place = () => { bar.style.left = AZ.swipe.at * 100 + '%'; bar.setAttribute('aria-valuenow', Math.round(AZ.swipe.at * 100)); E.redraw(); }; bar.onpointerdown = e => { bar.setPointerCapture(e.pointerId); bar.onpointermove = q => { AZ.swipe.at = Math.max(.04, Math.min(.96, q.clientX / innerWidth)); place(); }; }; bar.onpointerup = () => { bar.onpointermove = null; }; bar.onkeydown = e => { const d = { ArrowLeft: -.03, ArrowRight: .03 }[e.key]; if (d) { AZ.swipe.at = Math.max(.04, Math.min(.96, AZ.swipe.at + d)); place(); e.preventDefault(); e.stopPropagation(); } };
 
   // ---------- pictures, sharing ----------
