@@ -50,11 +50,10 @@
       this.m = {}; return g;
     }
   };
-  /** how a thing sits on the ground: small things lean with the slope. Buildings stay level at true height, on a deep enough base, and lean only as far as the hills are exaggerated */
-  const LOOSE = /pens|gate|trough|hives|solar|tractor|pickup|play|compost/;
-  AZ.stand = (i, w, d) => {
+  /** how a thing sits on the ground: always level, on its terrace, unless told to lean (gates in a fence line) */
+  AZ.stand = (i, w, d, lean) => {
     const a = (i.rot || 0) * Math.PI / 180, c = Math.cos(a), s = Math.sin(a), P = []; let m = 0, su = 0, sv = 0, uu = 0, vv = 0; for (let j = -2; j <= 2; j++) for (let k = -2; k <= 2; k++) { const u = w * j / 4, v = d * k / 4, h = AZ.Y(i.x + u * c - v * s, i.y + u * s + v * c); P.push([u, v, h]); m += h / 25; } for (const [u, v, h] of P) { su += u * (h - m); sv += v * (h - m); uu += u * u; vv += v * v; }
-    const loose = LOOSE.test(i.type), f = loose ? 1 : 1 - 1 / AZ.S.tall, gu = su / uu * f, gv = sv / vv * f, r = P.map(([u, v, h]) => h - gu * u - gv * v), hi = Math.max(...r), lo = Math.min(...r); return { up: loose ? m : hi, drop: loose ? 0 : hi - lo, tilt: [gu * c - gv * s, gu * s + gv * c] };
+    const f = lean ? 1 : 0, gu = su / uu * f, gv = sv / vv * f, r = P.map(([u, v, h]) => h - gu * u - gv * v), hi = Math.max(...r), lo = Math.min(...r); return { up: lean ? m : hi, drop: lean ? 0 : hi - lo, tilt: lean && [gu * c - gv * s, gu * s + gv * c] };
   };
   AZ.MATSIZE = { iron: 1.2, thatch: 1.6, brick: 1.9, plaster: 3, wood: 1.4, concrete: 3, stone: 2, plain: 2, solar: 2, bark: 1, earth: 6 };
   AZ.free = g => g.traverse(m => { if (m.isMesh || m.isLine || m.isLineSegments) { if (!m.userData.shared) m.geometry.dispose(); m.dispose?.(); } });

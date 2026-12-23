@@ -29,7 +29,7 @@
 
   // ---------- swipe between two plans ----------
   AZ.swipe = { on: false, at: .5, other: 'today' }; const bar = $('#swipe');
-  AZ.setSwipe = on => { if (AZ.walking) return; const s = AZ.swipe; if (on && AZ.world.id === s.other) { const o = AZ.plans.find(p => p.id !== s.other); AZ.usePlan(o.id); } s.on = on; bar.hidden = !on; $('#b-swipe').setAttribute('aria-pressed', on); if (on) { AZ.need(s.other); place(); AZ.say('Drag the line. Left is today, right is the plan.', 6000); } AZ.show(AZ.plan.id); E.redraw(); };
+  AZ.setSwipe = on => { if (AZ.walking) return; const s = AZ.swipe; if (on && AZ.world.id === s.other) { const o = AZ.plans.find(p => p.id !== s.other); AZ.usePlan(o.id); } s.on = on; bar.hidden = !on; $('#b-swipe').setAttribute('aria-pressed', on); AZ.reterrace(); if (on) { AZ.need(s.other); place(); AZ.say('Drag the line. Left is today, right is the plan.', 6000); } AZ.show(AZ.plan.id); E.redraw(); };
   const place = () => { bar.style.left = AZ.swipe.at * 100 + '%'; bar.setAttribute('aria-valuenow', Math.round(AZ.swipe.at * 100)); E.redraw(); }; bar.onpointerdown = e => { bar.setPointerCapture(e.pointerId); bar.onpointermove = q => { AZ.swipe.at = Math.max(.04, Math.min(.96, q.clientX / innerWidth)); place(); }; }; bar.onpointerup = () => { bar.onpointermove = null; }; bar.onkeydown = e => { const d = { ArrowLeft: -.03, ArrowRight: .03 }[e.key]; if (d) { AZ.swipe.at = Math.max(.04, Math.min(.96, AZ.swipe.at + d)); place(); e.preventDefault(); e.stopPropagation(); } };
 
   // ---------- pictures, sharing ----------

@@ -59,9 +59,29 @@
   };
   // plan metres (east, north) -> 3D
   AZ.BASE = 1168; 
+  // The land near the plot is drawn as 4 m triangles. Everything stands on those exact triangles. Each building gets a level terrace cut into them,
+  // so it is never tilted or buried, however much the hills are exaggerated. AZ.H, the measured height, is never changed.
+  const ST = 4, NW = 241, FLAT = 5.8, BANK = 12; let mesh = null, padKey = '', pads = [];
+  const edge = (a, b) => { const v = Math.abs(a) >= 480, t = v ? b : a, k = Math.floor(t / 30) * 30, f = (t - k) / 30, q = s => v ? AZ.H(a, s) : AZ.H(s, b); return q(k) * (1 - f) + q(k + 30) * f; };
+  const level = () => {
+    const h = mesh = new Float64Array(NW * NW), at = new Map(), up = pads.map((_, i) => i), root = i => up[i] === i ? i : up[i] = root(up[i]);
+    for (let j = 0; j < NW; j++) for (let i = 0; i < NW; i++) { const a = i * ST - 480, b = 480 - j * ST; h[j * NW + i] = i && j && i < NW - 1 && j < NW - 1 ? AZ.H(a, b) : edge(a, b); }
+    pads.forEach((p, n) => { const a = p.rot * Math.PI / 180, c = Math.cos(a), s = Math.sin(a), r = Math.hypot(p.w, p.d) / 2 + FLAT + BANK, lim = v => Math.max(1, Math.min(NW - 2, v)); for (let j = lim(Math.floor((480 - p.y - r) / ST)); j <= lim(Math.ceil((480 - p.y + r) / ST)); j++) for (let i = lim(Math.floor((p.x + 480 - r) / ST)); i <= lim(Math.ceil((p.x + 480 + r) / ST)); i++) { const x = i * ST - 480 - p.x, y = 480 - j * ST - p.y, d = Math.hypot(Math.max(0, Math.abs(x * c + y * s) - p.w / 2), Math.max(0, Math.abs(y * c - x * s) - p.d / 2)) - FLAT; if (d >= BANK) continue; const k = j * NW + i, l = at.get(k); l ? l.push([n, d]) : at.set(k, [[n, d]]); } });
+    for (const l of at.values()) { const f = l.filter(q => q[1] <= 0); for (const q of f) up[root(q[0])] = root(f[0][0]); }   // buildings that share ground share one terrace
+    const sum = {}; for (const [k, l] of at) for (const g of new Set(l.filter(q => q[1] <= 0).map(q => root(q[0])))) { const s = sum[g] ||= [0, 0]; s[0] += h[k]; s[1]++; } const lv = n => { const s = sum[root(n)]; return s[0] / s[1]; };
+    for (const [k, l] of at) { const f = l.find(q => q[1] <= 0); if (f) { h[k] = lv(f[0]); continue; } let keep = 1, a = 0, b = 0; for (const [n, d] of l) { const t = 1 - d / BANK, w = t * t * (3 - 2 * t); keep *= 1 - w; a += w / d * lv(n); b += w / d; } if (b) h[k] = h[k] * keep + a / b * (1 - keep); }
+  };
+  AZ.regrade = () => { mesh = null; };
+  /** choose which plans' buildings get a terrace. Returns true if the land changed */
+  AZ.terrace = ids => {
+    const key = [...ids].sort().join(); if (key === padKey) return false; padKey = key; pads = []; const add = (i, w, d) => pads.push({ x: i.x, y: i.y, rot: i.rot || 0, w, d });
+    for (const p of AZ.plans.filter(p => ids.includes(p.id))) for (const i of [...p.items, ...p.extras.flatMap(e => e.items)]) if (!/treeline|cattle|goats|light/.test(i.type)) { const s = AZ.sizeOf(i); add(i, s[0], s[1]); }
+    for (const q of AZ.existing.homes) for (const i of q.huts) add(i, i.w || i.r * 2, i.d || i.r * 2); mesh = null; return true;
+  };
+  const core = (x, y) => { if (!mesh) level(); const a = Math.min(NW - 1.001, (x + 480) / ST), b = Math.min(NW - 1.001, (480 - y) / ST), i = a | 0, j = b | 0, u = a - i, v = b - j, k = j * NW + i, p = mesh[k + 1], q = mesh[k + NW]; if (u + v <= 1) { const o = mesh[k]; return o + (p - o) * u + (q - o) * v; } const o = mesh[k + NW + 1]; return o + (q - o) * (1 - u) + (p - o) * (1 - v); };
   // outside the plot the land is drawn as 30 m triangles, so things there stand on those triangles and never hover
   const node = (i, j) => AZ.H(i * 30 - 1980, 1980 - j * 30), far = (x, y) => { const a = Math.max(0, Math.min(131.999, (x + 1980) / 30)), b = Math.max(0, Math.min(131.999, (1980 - y) / 30)), i = a | 0, j = b | 0, u = a - i, v = b - j, p = node(i + 1, j), q = node(i, j + 1); if (u + v <= 1) { const o = node(i, j); return o + (p - o) * u + (q - o) * v; } const o = node(i + 1, j + 1); return o + (q - o) * (1 - u) + (p - o) * (1 - v); };
-  AZ.Y = (x, y) => ((Math.abs(x) >= 480 || Math.abs(y) >= 480 ? far(x, y) : AZ.H(x, y)) - AZ.BASE) * AZ.S.tall; AZ.v = (x, y, up = 0) => new T.Vector3(x, AZ.Y(x, y) + up, -y);
+  AZ.Y = (x, y) => ((Math.abs(x) >= 480 || Math.abs(y) >= 480 ? far(x, y) : core(x, y)) - AZ.BASE) * AZ.S.tall; AZ.v = (x, y, up = 0) => new T.Vector3(x, AZ.Y(x, y) + up, -y);
   let seed = 11; AZ.rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647; AZ.reseed = s => { seed = s; };
   AZ.hash = (a, b) => { const s = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return s - Math.floor(s); };
 })(window.AZ = window.AZ || {});
