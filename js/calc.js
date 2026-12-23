@@ -29,6 +29,12 @@
       if (da <= 0) o.push(a); if ((da < 0) !== (db < 0) && da !== db) { const t = da / (da - db); o.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]); } });
     return o;
   }
+  /** the part of p that lies inside a convex shape */
+  const clipTo = (p, box) => { const c = centroid(box); let o = p; box.forEach((a, i) => { const b = box[(i + 1) % box.length]; let nx = b[1] - a[1], ny = a[0] - b[0]; if (nx * (c[0] - a[0]) + ny * (c[1] - a[1]) > 0) { nx = -nx; ny = -ny; } if (o.length) o = clip(o, nx, ny, nx * a[0] + ny * a[1]); }); return o; };
+  /** the area a spot belongs to. One that stands inside a field comes before the field */
+  const zoneAt = (plan, x, y) => plan.zones.find(z => z.within && inside(z.poly, x, y)) || plan.zones.find(z => inside(z.poly, x, y));
+  /** farmable part of an area: its size less any yards standing in it */
+  const land = z => Math.max(0, area(z.poly) - (z.less || 0));
   /** split a field into n blocks of equal area, cutting across the crop rows */
   function split(p, n, angle) {
     const r = angle * Math.PI / 180, nx = Math.cos(r), ny = Math.sin(r), v = p.map(q => nx * q[0] + ny * q[1]), lo = Math.min(...v), hi = Math.max(...v), A = area(p), out = [];
@@ -44,7 +50,7 @@
   // ---------- putting a plan together ----------
   function assemble(plan, packs) {
     const pack = plan.pack ? packs[plan.pack] : null, drop = new Set(plan.drop || []), own = new Set(plan.items.map(i => i.id));
-    return { ...plan, items: [...(pack ? pack.items.filter(i => !drop.has(i.id) && !own.has(i.id)) : []), ...plan.items], fenceBoundary: pack ? pack.fenceBoundary : false };
+    return { ...plan, items: [...(pack ? pack.items.filter(i => !drop.has(i.id) && !own.has(i.id)) : []), ...plan.items], fenceBoundary: pack ? pack.fenceBoundary : false, extras: plan.extras.map(e => ({ ...e, items: e.items.map((i, n) => ({ id: `${e.id}-${n}`, ...i })) })) };
   }
   const cropOf = (z, over = {}) => over[z.id]?.crop ?? z.crop;
   const isWatered = (z, crops, over = {}) => { const c = crops[cropOf(z, over)]; return !!c && (over[z.id]?.water ?? z.water ?? c.watered) && Math.max(...c.kc) > 0; };
@@ -54,18 +60,17 @@
   function et0(cl) {
     return cl.sun.map((s, m) => { const t = (cl.tmin[m] + cl.tmax[m]) / 2, e = .6108 * Math.exp(17.27 * t / (t + 237.3)), d = 4098 * e / (t + 237.3) ** 2; return .8 * d / (d + .066) * s / 2.45; });
   }
-  const FIXED = { homestead: 2, housing: 3, broiler: 6, cattle: .05, goats: .01 };        // m3 a day: house and garden, six cottages, two broiler houses, per head
+  const FIXED = { farmhouse: 2, cottage: .5, broiler: 3, cattle: .05, goats: .01 };        // m3 a day: house and garden, each cottage, each broiler house, per head
   function water(plan, ctx, over = {}) {
-    const E = et0(ctx.climate), zones = {}, month = Array(12).fill(0);
+    const E = et0(ctx.climate), zones = {}, month = Array(12).fill(0), tap = new Set(plan.pipes.filter(p => p.tap).map(p => p.tap)); let glass = null;
     for (const z of plan.zones) {
-      const c = ctx.crops[cropOf(z, over)], ha = area(z.poly) / 1e4; let m = Array(12).fill(0);
+      const c = ctx.crops[cropOf(z, over)], ha = land(z) / 1e4; let m = Array(12).fill(0);
       if (c && isWatered(z, ctx.crops, over)) m = c.kc.map((k, i) => k ? Math.max(0, k * E[i] * DAYS[i] - (c.indoor ? 0 : ctx.climate.rain[i] * .75)) / c.eff * 10 * ha * (c.cover || 1) : 0);
-      if (z.use === 'home') m = DAYS.map(d => d * FIXED.homestead);
-      if (z.use === 'housing') m = DAYS.map(d => d * FIXED.housing);
-      if (z.id === 'broiler') m = DAYS.map(d => d * FIXED.broiler);
-      for (const i of plan.items) if ((i.type === 'cattle' || i.type === 'goats') && inside(z.poly, i.x, i.y)) m = m.map((v, k) => v + DAYS[k] * i.count * FIXED[i.type]);
+      if (z.use === 'greenhouse') { const G = plan.items.filter(i => i.type === 'greenhouse'), inn = G.filter(i => zoneAt(plan, i.x, i.y) === z); glass = { crop: m, n: G.length }; if (G.length) m = m.map(v => v * inn.length / G.length); }
+      for (const i of plan.items) if (FIXED[i.type] && !tap.has(i.id) && zoneAt(plan, i.x, i.y) === z) m = m.map((v, k) => v + DAYS[k] * (i.count || 1) * FIXED[i.type]);
       zones[z.id] = m; m.forEach((v, i) => month[i] += v);
     }
+    for (const i of plan.items) if (tap.has(i.id) && (FIXED[i.type] || i.type === 'greenhouse')) { const m = zones['tap:' + i.id] = i.type === 'greenhouse' ? (glass ? glass.crop.map(v => v / Math.max(1, glass.n)) : Array(12).fill(0)) : DAYS.map(d => d * FIXED[i.type]); m.forEach((v, k) => month[k] += v); }
     const day = month.map((v, i) => v / DAYS[i]), peak = Math.max(...day), at = day.indexOf(peak);
     return { zones, month, day, peak, at, year: month.reduce((a, b) => a + b, 0), hours: 10, need: peak * 1000 / (10 * 3600), et0: E };
   }
@@ -90,17 +95,17 @@
   // ---------- totals for one plan ----------
   function totals(plan, ctx, height, over = {}) {
     const by = {}; let used = 0;
-    for (const z of plan.zones) { const a = area(z.poly) / 1e4; by[z.use] = (by[z.use] || 0) + a; used += a; }
+    for (const z of plan.zones) { const a = land(z) / 1e4; by[z.use] = (by[z.use] || 0) + a; used += a; } for (const y of plan.yards || []) { by[y.use] = (by[y.use] || 0) + y.area / 1e4; used += y.area / 1e4; }
     const plot = area(ctx.boundary) / 1e4, keep = plan.zones.filter(z => z.use === 'woodland');
     let cleared = 0, trees = 0; for (const t of ctx.trees) if (inside(ctx.boundary, t[0], t[1])) { trees++; if (plan.zones.length && !keep.some(z => inside(z.poly, t[0], t[1]))) cleared++; }
     const per = 13.0 / Math.max(1, trees), on = plan.extras.filter(e => over.$extras?.[e.id] ?? e.on), items = [...plan.items, ...on.flatMap(e => e.items)];
     const P = pipes(plan, ctx, height, over), len = plan.pipes.filter(p => !p.later || isWatered(plan.zones.find(z => z.id === p.serves?.[0]) || {}, ctx.crops, over)).reduce((s, p) => s + length(p.p), 0);
     const road = plan.roads.reduce((s, r) => s + length(r.p), 0), fence = plan.fences.reduce((s, f) => s + length(f.p), 0) + (plan.fenceBoundary ? length([...ctx.boundary, ctx.boundary[0]]) : 0);
-    const watered = plan.zones.filter(z => isWatered(z, ctx.crops, over)).reduce((s, z) => s + area(z.poly) / 1e4, 0), sum = (t, f) => items.filter(i => t.includes(i.type)).reduce((s, i) => s + f(i), 0);
-    const fruit = plan.zones.filter(z => z.use === 'orchard').reduce((s, z) => s + area(z.poly) / ctx.crops[cropOf(z, over)].spacing ** 2 * .93, 0);
-    const q = { clearing: cleared * per, road, fence, borehole: sum(['borehole'], i => i.depth), pump: sum(['borehole'], () => 1), tank: sum(['tank'], i => i.volume), pipe: len, infield: watered, greenhouse: sum(['greenhouse'], i => i.w * i.d), house: sum(['farmhouse'], () => 330) + sum(['rondavel'], i => Math.PI * i.r ** 2), cottage: sum(['cottage'], () => 45), shed: sum(['shed', 'broiler', 'garage'], i => (i.w || 9) * (i.d || 7)), trees: fruit };
+    const watered = plan.zones.filter(z => isWatered(z, ctx.crops, over)).reduce((s, z) => s + land(z) / 1e4, 0), sum = (t, f) => items.filter(i => t.includes(i.type)).reduce((s, i) => s + f(i), 0);
+    const fruit = plan.zones.filter(z => z.use === 'orchard').reduce((s, z) => s + land(z) / ctx.crops[cropOf(z, over)].spacing ** 2 * .93, 0);
+    const q = { clearing: cleared * per, road, fence, borehole: sum(['borehole'], i => i.depth), pump: sum(['borehole'], () => 1), tank: sum(['tank'], i => i.volume), pipe: len, cable: plan.power?.len || 0, infield: watered, greenhouse: sum(['greenhouse'], i => i.w * i.d), house: sum(['farmhouse'], () => 330) + sum(['rondavel'], i => Math.PI * i.r ** 2), cottage: sum(['cottage'], () => 45), shed: sum(['shed', 'broiler', 'garage'], i => (i.w || 9) * (i.d || 7)), trees: fruit };
     const cost = Object.entries(q).filter(([, v]) => v > 0).map(([k, v]) => ({ k, name: ctx.rates[k].name, unit: ctx.rates[k].unit, n: v, lo: v * ctx.rates[k].range[0], hi: v * ctx.rates[k].range[1] }));
-    return { by, used, plot, other: plot - used, cleared: cleared * per, woodland: (trees - cleared) * per, road, fence, pipe: len, watered, fruit: Math.round(fruit), water: P.w, pipes: P.out, cost, lo: cost.reduce((s, c) => s + c.lo, 0), hi: cost.reduce((s, c) => s + c.hi, 0), buildings: items.filter(i => /house|shed|cottage|broiler|garage|rondavel/.test(i.type)).length };
+    return { by, used, plot, other: plot - used, cleared: cleared * per, woodland: (trees - cleared) * per, power: plan.power, road, fence, pipe: len, watered, fruit: Math.round(fruit), water: P.w, pipes: P.out, cost, lo: cost.reduce((s, c) => s + c.lo, 0), hi: cost.reduce((s, c) => s + c.hi, 0), buildings: items.filter(i => /house|shed|cottage|broiler|garage|rondavel/.test(i.type)).length };
   }
 
   // ---------- height lookup ----------
@@ -111,5 +116,5 @@
     return (x, y) => { const c = (x + half) / step - .5, r = (half - y) / step - .5, i = Math.floor(c), j = Math.floor(r), u = c - i, v = r - j, k = d => B(g(j + d, i - 1), g(j + d, i), g(j + d, i + 1), g(j + d, i + 2), u); return B(k(-1), k(0), k(1), k(2), v); };
   }
 
-  AZ.calc = { DAYS, area, dist, length, inside, segDist, lineDist, edgeDist, centroid, clip, split, assemble, cropOf, isWatered, et0, water, pipes, totals, heights };
+  AZ.calc = { DAYS, area, dist, length, inside, segDist, lineDist, edgeDist, centroid, clip, clipTo, land, zoneAt, split, assemble, cropOf, isWatered, et0, water, pipes, totals, heights };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -8,7 +8,7 @@
 
   // settings: every layer and option is one key here, and the panel, keyboard and share links all read the same list
   AZ.S = { ground: 'natural', height: 'survey', tall: 1, month: 1, hour: 9, unit: 'ha', quality: AZ.phone ? 'fast' : 'best', spread: 0, sheetAlpha: .8,
-    names: true, sizes: false, homes: true, around: true, trees: true, crops: true, buildings: true, animals: true, fences: true, roads: true, power: true, strip: false, boundary: true, beacons: false, dims: false, contours: false, surveyor: false, water: false, boreholes: true, lots: false, grid: false, shadows: true, deep: false, notes: true,
+    names: true, sizes: false, homes: true, around: true, trees: true, crops: true, buildings: true, animals: true, fences: true, roads: true, power: true, strip: false, boundary: true, beacons: false, dims: false, contours: false, surveyor: false, water: false, cables: false, boreholes: true, lots: false, grid: false, shadows: true, deep: false, notes: true,
     's-use': false, 's-water': false, 's-slope': false, 's-height': false, 's-runoff': false, 's-diff': false };
   AZ.S0 = { ...AZ.S };
 
@@ -77,7 +77,7 @@
   AZ.regrade = () => { mesh = wide = null; };
   /** choose which plans' buildings get a terrace. Returns true if the land changed */
   AZ.terrace = ids => {
-    const key = [...ids].sort().join(); if (key === padKey) return false; padKey = key; pads = []; const add = (i, w, d) => pads.push({ x: i.x, y: i.y, rot: i.rot || 0, w, d });
+    const key = [...ids].sort().map(id => id + ':' + (AZ.plans.find(p => p.id === id)?.rev || 0)).join(); if (key === padKey) return false; padKey = key; pads = []; const add = (i, w, d) => pads.push({ x: i.x, y: i.y, rot: i.rot || 0, w, d });
     for (const p of AZ.plans.filter(p => ids.includes(p.id))) for (const i of [...p.items, ...p.extras.flatMap(e => e.items)]) if (!/treeline|cattle|goats|light/.test(i.type)) { const s = AZ.sizeOf(i); add(i, s[0], s[1]); }
     for (const q of AZ.existing.homes) for (const i of q.huts) add(i, i.w || i.r * 2, i.d || i.r * 2); mesh = null; return true;
   };

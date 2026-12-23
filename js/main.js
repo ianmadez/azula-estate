@@ -5,10 +5,13 @@
 
   /** make the data ready for every page. d = { json, files } from the unlocked bundle */
   let D; AZ.prepare = d => {
-    D = d; const j = AZ.json = d.json, u16 = b => new Uint16Array(b.slice().buffer); Object.assign(AZ, { site: j.site, existing: j.existing, uses: j.uses, crops: j.crops, rates: j.rates }); AZ.plans = j.plans.map(p => C.assemble(p, j.packs)); AZ.Hs = { survey: C.heights(u16(d.files['height-survey']), j.site.half, 10), satellite: C.heights(u16(d.files['height-satellite']), j.site.half, 10) };
+    D = d; const j = AZ.json = d.json, u16 = b => new Uint16Array(b.slice().buffer); Object.assign(AZ, { site: j.site, existing: j.existing, uses: j.uses, crops: j.crops, rates: j.rates }); AZ.assets = j.assets; AZ.base = j.plans.map(p => C.assemble(p, j.packs)); AZ.Hs = { survey: C.heights(u16(d.files['height-survey']), j.site.half, 10), satellite: C.heights(u16(d.files['height-satellite']), j.site.half, 10) };
     const t = new Int16Array(d.files.trees.slice().buffer); AZ.trees = []; for (let i = 0; i < t.length; i += 3) AZ.trees.push([t[i] / 10, t[i + 1] / 10, t[i + 2] / 10]); AZ.ctx = { boundary: j.site.boundary, climate: j.site.climate, crops: j.crops, rates: j.rates, trees: AZ.trees };
     const saved = AZ.store.get('settings', {}); for (const k in saved) if (k in S && typeof saved[k] === typeof S[k]) S[k] = saved[k]; S.spread = +S.spread || 0; AZ.heightSource();
+    AZ.env = { site: j.site, existing: j.existing, assets: j.assets, trees: AZ.trees, height: AZ.Hs.survey }; AZ.ideas.start(); AZ.plans = AZ.base.map(p => AZ.wire.arrange(p, AZ.ideas.on(p.id), AZ.env));
   };
+  /** swap in a rearranged plan and rebuild what is on screen */
+  AZ.replan = p => { const i = AZ.plans.findIndex(q => q.id === p.id); p.rev = (AZ.plans[i].rev || 0) + 1; AZ.plans[i] = p; if (!AZ.ready || AZ.plan.id !== p.id) { delete AZ.worlds?.[p.id]; return; } dropWorld(p.id); AZ.plan = p; if (AZ.terrace(AZ.swipe.on ? [p.id, AZ.swipe.other] : [p.id])) reland(); AZ.world = AZ.need(p.id); after(); };
   /** build the 3D scene, the first time the map is opened. tick(share, words) moves the loading bar */
   AZ.open = async tick => {
     const d = D, step = async (n, t) => { tick(n, t); await pause(); }; await step(.2, 'Reading the survey'); const link = /^#v=(.+)/.exec(location.hash), sh = link && AZ.readShare(link[1]); if (sh) { Object.assign(S, sh.S); AZ.over = sh.o; AZ.heightSource(); }
@@ -34,8 +37,8 @@
   AZ.extraOn = (W, id) => AZ.over.$extras?.[id] ?? W.plan.extras.find(e => e.id === id)?.on ?? false;
   /** show or hide each layer */
   AZ.apply = W => {
-    if (!W) return; for (const k in W.layers) W.layers[k].visible = k === 'deep' ? S.deep && !AZ.walking : k === 'crops' ? S.crops && S.ground === 'natural' && (!AZ.walking || AZ.aloft) : S[k] !== false;
-    for (const k of ['buildings', 'animals', 'trees']) for (const g of W.layers[k]?.children || []) { const s = g.userData.set; g.visible = !s || s === 'base' || (s === 'out' ? S.around : AZ.extraOn(W, s.slice(2))); }
+    if (!W) return; for (const k in W.layers) W.layers[k].visible = k === 'deep' ? S.deep && !AZ.walking : (k === 'water' || k === 'cables') && AZ.arr?.on ? true : k === 'crops' ? S.crops && S.ground === 'natural' && (!AZ.walking || AZ.aloft) : S[k] !== false;
+    for (const k of ['buildings', 'animals', 'trees', 'cables']) for (const g of W.layers[k]?.children || []) { const s = g.userData.set; g.visible = !s || s === 'base' || (s === 'out' ? S.around : AZ.extraOn(W, s.slice(2))); }
     for (const k in AZ.siteG) AZ.siteG[k].visible = k === 'powerFar' ? S.power && S.around : k === 'aroundFar' ? S.around && !!AZ.walking : S[k]; const see = S.deep && !AZ.walking; for (const m of [G.core, G.skirt]) if (m.material.transparent !== see) { m.material.transparent = see; m.material.opacity = see ? .5 : 1; m.material.depthWrite = !see; m.material.needsUpdate = true; } G.outer.material.opacity = see ? .4 : 1; G.outer.material.depthWrite = !see;
     AZ.siteG.boundary.children.forEach((m, i) => { if (i) m.visible = !AZ.walking; }); G.cutout(); E.reshadow?.();
   };

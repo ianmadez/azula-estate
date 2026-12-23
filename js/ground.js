@@ -75,6 +75,7 @@
         else { x.fillStyle = fill(tile(512, (q, m) => soil(q, m, z.use === 'greenhouse' ? '#a9a27c' : z.use === 'housing' ? '#b99a6d' : '#c1a27c'))); x.globalAlpha = .9; x.fillRect(bx, by, bw, bw); x.globalAlpha = 1; }
         x.restore();
       }
+      for (const y of plan.yards || []) { path(x, y.poly, k); x.fillStyle = code ? AZ.uses[y.use].color : fill(tile(512, (q, m) => y.use === 'home' ? lawn(q, m, mix('#7a9a50', '#949a55', d * .4), 3000) : soil(q, m, y.use === 'housing' ? '#b99a6d' : '#c1a27c'))); x.fill(); if (code) { x.strokeStyle = '#fff'; x.lineWidth = 1.2 * k; x.stroke(); } }
       if (!code) { x.save(); x.fillStyle = 'rgba(0,0,0,0)'; path(x, site.strip, k); x.clip(); x.fillStyle = fill(tile(512, (q, m) => lawn(q, m, mix('#93a052', '#c4a96e', d)))); x.fillRect(0, 0, n, n); x.restore(); }
       x.restore();
     }
