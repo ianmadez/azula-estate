@@ -1,0 +1,67 @@
+/* Renderer, light, cameras and the drawing loop. Only draws when something changed, so a still picture costs nothing. */
+(function (AZ) {
+  const T = THREE, $ = s => document.querySelector(s);
+  AZ.$ = $; AZ.on = {}; AZ.listen = (k, f) => (AZ.on[k] ||= []).push(f); AZ.tell = (k, ...a) => (AZ.on[k] || []).forEach(f => f(...a));
+  AZ.phone = matchMedia('(pointer:coarse)').matches || innerWidth < 820; AZ.calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
+  const store = { get(k, d) { try { return JSON.parse(localStorage.getItem('azula-' + k)) ?? d; } catch (e) { return d; } }, set(k, v) { try { localStorage.setItem('azula-' + k, JSON.stringify(v)); } catch (e) { } }, drop(k) { try { localStorage.removeItem('azula-' + k); } catch (e) { } } };
+  AZ.store = store;
+
+  // settings: every layer and option is one key here, and the panel, keyboard and share links all read the same list
+  AZ.S = { ground: 'natural', height: 'survey', tall: 1, month: 1, hour: 9, unit: 'ha', quality: AZ.phone ? 'fast' : 'best', spread: 0, sheetAlpha: .8,
+    names: true, sizes: false, homes: true, around: true, trees: true, crops: true, buildings: true, animals: true, fences: true, roads: true, power: true, strip: false, boundary: true, beacons: false, dims: false, contours: false, surveyor: false, water: false, boreholes: true, lots: false, grid: false, shadows: true, deep: false, notes: true,
+    's-use': false, 's-water': false, 's-slope': false, 's-height': false, 's-runoff': false, 's-diff': false };
+  AZ.S0 = { ...AZ.S };
+
+  const E = AZ.engine = {
+    start() {
+      let r; try { r = new T.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' }); } catch (e) { throw new Error('This browser could not start 3D graphics. Try Chrome, Edge or Safari, updated to the latest version.'); }
+      Object.assign(E, { r, cv: r.domElement, scene: new T.Scene(), dirty: true }); r.setClearColor(0xffffff, 0); r.outputColorSpace = T.SRGBColorSpace; r.toneMapping = T.NoToneMapping;
+      r.shadowMap.enabled = true; r.shadowMap.type = T.PCFShadowMap; r.shadowMap.autoUpdate = false; $('#stage').append(E.cv);
+      E.sky = new T.HemisphereLight('#f4f8ff', '#8d8a62', 1.5); E.sun = new T.DirectionalLight('#fff1d8', 2.4); E.sun.castShadow = true; E.sun.shadow.bias = -.0004; E.sun.shadow.normalBias = .35; E.scene.add(E.sky, E.sun, E.sun.target);
+      E.ortho = new T.OrthographicCamera(-1, 1, 1, -1, -3000, 9000); E.persp = new T.PerspectiveCamera(32, 1, 2, 9000); E.walkCam = new T.PerspectiveCamera(66, 1, .12, 6000); E.walkCam.rotation.order = 'YXZ'; E.cam = E.ortho;
+      E.cv.addEventListener('webglcontextlost', e => { e.preventDefault(); AZ.say?.('The 3D view was paused by your device. Reload the page to continue.', 1e5); });
+      E.quality(); addEventListener('resize', E.size); E.size(); requestAnimationFrame(E.loop);
+    },
+    redraw: () => { E.dirty = true; }, reshadow: () => { E.r.shadowMap.needsUpdate = true; E.dirty = true; },
+    ratio: 1,
+    quality() {
+      const q = AZ.S.quality; E.top = Math.min(devicePixelRatio || 1, q === 'best' ? 2 : q === 'good' ? 1.5 : 1.25); E.ratio = E.top; E.r?.setPixelRatio(E.ratio);
+      const m = q === 'best' ? 4096 : q === 'good' ? 3072 : 1536; if (E.sun && E.sun.shadow.mapSize.x !== m) { E.sun.shadow.mapSize.set(m, m); E.sun.shadow.map?.dispose(); E.sun.shadow.map = null; }
+      E.size?.(); E.reshadow?.call && E.r && E.reshadow();
+    },
+    size() {
+      const w = innerWidth, h = innerHeight; if (!E.r) return; E.r.setSize(w, h); E.W = w; E.HH = h; const a = w / h;
+      Object.assign(E.ortho, { left: -a * 500, right: a * 500, top: 500, bottom: -500 }); for (const c of [E.persp, E.walkCam]) c.aspect = a; for (const c of [E.ortho, E.persp, E.walkCam]) c.updateProjectionMatrix(); AZ.tell('size'); E.redraw();
+    },
+    /** real sun position over the plot for the chosen month and hour (solar time) */
+    light() {
+      const day = AZ.S.month * 30.4 + 15, dec = -23.44 * Math.cos((day + 10) / 365 * 2 * Math.PI) * Math.PI / 180, lat = AZ.site.lat * Math.PI / 180, h = (AZ.S.hour - 12) * 15 * Math.PI / 180;
+      const up = Math.sin(lat) * Math.sin(dec) + Math.cos(lat) * Math.cos(dec) * Math.cos(h), east = -Math.cos(dec) * Math.sin(h), north = Math.cos(lat) * Math.sin(dec) - Math.sin(lat) * Math.cos(dec) * Math.cos(h);
+      E.dir = new T.Vector3(east, Math.max(up, .1), -north).normalize(); E.up = up; const k = Math.min(1, Math.max(0, up * 2.2)), warm = 1 - k;
+      E.sun.color.setRGB(1, .93 - warm * .28, .82 - warm * .5); E.sun.intensity = up < 0 ? .25 : .9 + k * 1.75; E.sky.intensity = (up < 0 ? .7 : 1.15 + k * .35); E.sun.castShadow = AZ.S.shadows && up > .03; E.focus();
+    },
+    /** point the shadow map at the part being looked at */
+    focus(x = 0, y = 0, z = 0, r = 640) {
+      const c = E.sun.shadow.camera; Object.assign(c, { left: -r, right: r, top: r, bottom: -r, near: 1, far: 2600 }); c.updateProjectionMatrix();
+      E.sun.target.position.set(x, y, z); E.sun.position.set(x, y, z).addScaledVector(E.dir, 1300); E.sun.shadow.normalBias = r > 200 ? .5 : .06; E.sun.target.updateMatrixWorld(); E.shadowAt = [x, z, r]; E.reshadow();
+    },
+    steps: [], last: 0, slow: 0,
+    loop(now) {
+      requestAnimationFrame(E.loop); if (!AZ.ready || E.paused) { E.last = now; return; } const dt = Math.min(.05, (now - E.last) / 1000 || 0); E.last = now; for (const f of E.steps) if (f(now, dt)) E.dirty = true;
+      if (!E.dirty || document.hidden) return; E.dirty = false; E.draw(); AZ.tell('drawn');
+      if (AZ.walking && dt) { E.slow = E.slow * .95 + dt * .05; if (E.slow > .03 && E.ratio > .8) { E.ratio = Math.max(.8, E.ratio - .15); E.r.setPixelRatio(E.ratio); E.slow = .02; } }    // keep walking smooth on weak devices
+    },
+    draw() {
+      const s = AZ.swipe; if (!s?.on) { E.r.setScissorTest(false); return E.r.render(E.scene, E.cam); }
+      const x = Math.round(E.W * s.at); E.r.setScissorTest(true); const sh = E.r.shadowMap;
+      sh.needsUpdate = true; AZ.show(s.other); E.r.setScissor(0, 0, x, E.HH); E.r.render(E.scene, E.cam); sh.needsUpdate = true; AZ.show(AZ.plan.id); E.r.setScissor(x, 0, E.W - x, E.HH); E.r.render(E.scene, E.cam); E.r.setScissorTest(false);
+    }
+  };
+  // plan metres (east, north) -> 3D
+  AZ.BASE = 1168; 
+  // outside the plot the land is drawn as 30 m triangles, so things there stand on those triangles and never hover
+  const node = (i, j) => AZ.H(i * 30 - 1980, 1980 - j * 30), far = (x, y) => { const a = Math.max(0, Math.min(131.999, (x + 1980) / 30)), b = Math.max(0, Math.min(131.999, (1980 - y) / 30)), i = a | 0, j = b | 0, u = a - i, v = b - j, p = node(i + 1, j), q = node(i, j + 1); if (u + v <= 1) { const o = node(i, j); return o + (p - o) * u + (q - o) * v; } const o = node(i + 1, j + 1); return o + (q - o) * (1 - u) + (p - o) * (1 - v); };
+  AZ.Y = (x, y) => ((Math.abs(x) >= 480 || Math.abs(y) >= 480 ? far(x, y) : AZ.H(x, y)) - AZ.BASE) * AZ.S.tall; AZ.v = (x, y, up = 0) => new T.Vector3(x, AZ.Y(x, y) + up, -y);
+  let seed = 11; AZ.rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647; AZ.reseed = s => { seed = s; };
+  AZ.hash = (a, b) => { const s = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return s - Math.floor(s); };
+})(window.AZ = window.AZ || {});

@@ -1,0 +1,17 @@
+#landing{overflow:hidden;background:#fff}
+#lines{position:absolute;inset:0;width:100%;height:100%}
+.hero-dog{position:absolute;right:7vw;bottom:0;height:min(86vh,64vw);width:min(71.7vh,53.4vw);animation:rise 1.1s cubic-bezier(.2,.75,.2,1) both}
+.hero{position:absolute;left:clamp(24px,7vw,120px);top:50%;transform:translateY(-50%);max-width:560px}
+.hero h1{font-size:clamp(68px,11.5vw,184px);line-height:.9;letter-spacing:-.02em;color:var(--ink)}
+.hero p{font-size:clamp(18px,1.7vw,24px);color:var(--forest);margin:28px 0 34px;max-width:27ch;text-wrap:balance}
+.hero .cta{font-size:20px;padding:20px 40px}
+.foot{position:absolute;left:clamp(24px,7vw,120px);bottom:26px;color:var(--soft)}
+@keyframes rise{from{transform:translateY(9%);opacity:0}}
+@media (max-width:900px){.hero-dog{right:50%;transform:translateX(50%);top:5dvh;bottom:auto;height:44dvh;width:37dvh;animation:none}.hero{top:auto;bottom:88px;left:0;right:0;margin:auto;transform:none;text-align:center;padding:0 24px}.hero h1{font-size:clamp(50px,17vw,100px);text-shadow:0 0 18px #fff,0 0 18px #fff}.hero h1 br{display:none}.hero p{margin:14px auto 24px;text-shadow:0 0 10px #fff}.foot{left:0;right:0;text-align:center}}
+@media (max-height:520px) and (max-width:900px){.hero-dog{opacity:.12}.hero{bottom:50px}}
+#pin-box form{display:grid;gap:12px}#pin-box h2{margin:0}#pin-box .mark{width:46px;height:55px}
+.pin-row{display:flex;gap:6px}.pin-row input{font-size:22px;letter-spacing:.14em;padding:12px;min-width:0}
+#pin-msg{min-height:20px;color:var(--soft)}#pin-msg.bad{color:#a52f10;font-weight:600}
+#load{background:#fff;display:grid;place-content:center;justify-items:center;gap:14px;text-align:center;--p:0}
+.load-dog{position:relative;width:150px;height:180px}.load-dog svg{position:absolute;inset:0;width:100%;height:100%;opacity:.1}.load-dog .fill{opacity:1;clip-path:inset(calc((1 - var(--p))*100%) 0 0 0);transition:clip-path .45s}
+#load b{font:400 30px var(--serif)}#load-bar{width:220px;height:3px;background:var(--line)}#load-bar i{display:block;height:100%;background:var(--leaf);transform-origin:left;transform:scaleX(var(--p));transition:transform .45s}#load-t{color:var(--soft);min-height:20px;max-width:44ch}.bad #load-t{color:#a52f10}
