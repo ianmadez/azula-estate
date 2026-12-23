@@ -1,6 +1,7 @@
 /* Landing page, PIN and unlocking. The land data is encrypted; without the PIN there is nothing here to read. */
 (function (AZ) {
-  const $ = s => document.querySelector(s), cv = $('#lines'), x = cv.getContext('2d'), calm = matchMedia('(prefers-reduced-motion:reduce)').matches; let live = true, mx = .5, my = .5, born = 0;
+  const $ = s => document.querySelector(s), cv = $('#lines'), x = cv.getContext('2d'), calm = matchMedia('(prefers-reduced-motion:reduce)').matches; if (location.protocol === 'http:' && !/^(localhost|127\.|\[)/.test(location.host)) location.replace('https:' + location.href.slice(5));   // unlocking only works on a secure address
+  let live = true, mx = .5, my = .5, born = 0;
   const store = { get: () => { try { return JSON.parse(localStorage.getItem('azula-key')); } catch (e) { return null; } }, set: v => { try { localStorage.setItem('azula-key', JSON.stringify(v)); } catch (e) { } }, drop: () => { try { localStorage.removeItem('azula-key'); } catch (e) { } } };
 
   // ---------- drifting contour lines (invented shapes, not the real land) ----------
